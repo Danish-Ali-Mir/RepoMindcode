@@ -18,15 +18,16 @@ def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2)
             "name": item["name"],
             "file_path": item["file_path"],
             "language": "python",
-            "start_line": item.get("start_line", 0),
-            "end_line": item.get("end_line", 0),
             "docstring": item.get("docstring") or ""
         }
 
+        original_start_line = item.get("start_line", 0)
+
         current_chunk = []
         chunk_number = 1
+        chunk_start_index = 0
 
-        for line in lines:
+        for line_index, line in enumerate(lines):
 
             current_chunk.append(line)
 
@@ -38,11 +39,22 @@ def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2)
                     "content": current_text,
                     "metadata": {
                         **metadata,
+                        "start_line": original_start_line + chunk_start_index,
+                        "end_line": original_start_line + line_index,
                         "chunk_number": chunk_number
                     }
                 })
 
-                current_chunk = current_chunk[-overlap:] if overlap > 0 else []
+                overlap_count = min(overlap, len(current_chunk))
+
+                current_chunk = (
+                    current_chunk[-overlap_count:]
+                    if overlap_count > 0
+                    else []
+                )
+
+                chunk_start_index = line_index - len(current_chunk) + 1
+
                 chunk_number += 1
 
         if current_chunk and (chunk_number == 1 or len(current_chunk) > overlap):
@@ -51,6 +63,8 @@ def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2)
                 "content": "\n".join(current_chunk),
                 "metadata": {
                     **metadata,
+                    "start_line": original_start_line + chunk_start_index,
+                    "end_line": original_start_line + len(lines) - 1,
                     "chunk_number": chunk_number
                 }
             })
