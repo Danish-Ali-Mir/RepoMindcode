@@ -29,9 +29,7 @@ def store_embeddings(embedded_chunks):
         )
 
         documents.append(chunk["content"])
-
         metadatas.append(chunk["metadata"])
-
         embeddings.append(chunk["embedding"])
 
     collection.upsert(
@@ -48,7 +46,12 @@ def search_code(query_embedding, n_results=3):
 
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=n_results
+        n_results=n_results,
+        include=[
+            "documents",
+            "metadatas",
+            "distances"
+        ]
     )
 
     return results
