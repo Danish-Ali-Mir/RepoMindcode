@@ -42,16 +42,28 @@ def store_embeddings(embedded_chunks):
     return len(ids)
 
 
-def search_code(query_embedding, n_results=3):
+def search_code(
+    query_embedding,
+    n_results=3,
+    repository=None
+):
 
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=n_results,
-        include=[
+    search_options = {
+        "query_embeddings": [query_embedding],
+        "n_results": n_results,
+        "include": [
             "documents",
             "metadatas",
             "distances"
         ]
-    )
+    }
+
+    # Restrict search to a specific repository
+    if repository:
+        search_options["where"] = {
+            "repository": repository
+        }
+
+    results = collection.query(**search_options)
 
     return results
