@@ -1,35 +1,42 @@
 
 from backend.services.parser import parse_python_file
 
+file_path = "train_model.py"
 
 source_code = '''
+import joblib
 import pandas as pd
-from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
 
-class Calculator:
-    """A simple calculator class."""
+data = pd.read_csv("Crop_recommendation.csv")
 
-    def add(self, a, b):
-        """Add two numbers."""
-        return a + b
+x = data.iloc[:, :-1]
+y = data.iloc[:, -1]
 
-def multiply(a, b):
-    """Multiply two numbers."""
-    return a * b
+x_train, x_test, y_train, y_test = train_test_split(
+    x, y, test_size=0.2, random_state=42
+)
+
+model = RandomForestClassifier(random_state=42)
+model.fit(x_train, y_train)
+
+print("Accuracy:", model.score(x_test, y_test))
+
+joblib.dump(model, "crop_model.joblib")
 '''
 
+parsed_items = parse_python_file(file_path, source_code)
 
-result = parse_python_file("calculator.py", source_code)
+print("\nRepoMindcode Parser Test")
+print("=" * 50)
 
-print("Total items:", len(result))
-print("Detected types:", [item["type"] for item in result])
-
-for item in result:
-    print("\nType:", item["type"])
+for index, item in enumerate(parsed_items, start=1):
+    print(f"\nItem {index}")
+    print("Type:", item["type"])
     print("Name:", item["name"])
+    print("File:", item["file_path"])
+    print("Code:")
+    print(item["code"])
 
-    if "docstring" in item:
-        print("Docstring:", item["docstring"])
-
-    print("Code:", item["code"])
-    print("-" * 40)
+print("\nTotal parsed items:", len(parsed_items))

@@ -8,11 +8,7 @@ OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "qwen2.5:3b"
 
 
-def answer_question(
-    query,
-    repository=None,
-    n_results=5
-):
+def answer_question(query, repository=None, n_results=5):
 
     print("Retrieving relevant code...")
 
@@ -25,42 +21,46 @@ def answer_question(
     if not retrieved_items:
         return "I couldn't find sufficiently relevant code in the selected repository."
 
-    # Prepare context
-    context = ""
+    # Build context from retrieved code
+    context_parts = []
 
     for index, item in enumerate(retrieved_items, start=1):
 
         metadata = item["metadata"]
 
-        context += f"""
+        source = f"""
 Source [{index}]
 Repository: {metadata.get('repository')}
 File: {metadata.get('file_path')}
 Name: {metadata.get('name')}
 Type: {metadata.get('type')}
-Start line: {metadata.get('start_line', 'Unknown')}
-End line: {metadata.get('end_line', 'Unknown')}
 
 Code:
-{item['content']}
-
--------------------------
+{item['content'][:2500]}
 """
 
+        context_parts.append(source)
+
+    context = "\n".join(context_parts)
+
+    # Build prompt
     prompt = f"""
 You are RepoMindcode, an AI assistant that explains GitHub repositories.
 
 Selected repository: {repository or "All indexed repositories"}
 
-Answer the user's question using the retrieved source code.
+Answer the user's question using only the retrieved source code.
 
-Instructions:
-1. Explain the code clearly.
-2. Use retrieved code as your primary evidence.
-3. Refer to sources using citations such as [1] or [2].
-4. Do not invent functions, filenames, or line numbers.
-5. If the context is insufficient, clearly say so.
-6. Keep your answer focused.
+Rules:
+1. Explain the code clearly and step by step.
+2. Connect related code across different files.
+3. Answer every part of the user's question.
+4. Complete all requested sections before ending.
+5. Use citations such as [1] and [2].
+6. Never invent code, filenames, or functionality.
+7. If information is missing, explicitly mention it.
+8. Avoid unnecessary code blocks.
+9. Keep the explanation organized and concise.
 
 Retrieved Code:
 {context}
@@ -73,19 +73,40 @@ Answer:
 
     print("Generating answer with Qwen...")
 
-    response = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
-            "prompt": prompt,
-            "stream": False
-        },
-        timeout=180
-    )
+    try:
 
-    response.raise_for_status()
+        response = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL_NAME,
+                "prompt": prompt,
+                "stream": False,
+                "options": {
+                    "temperature": 0.2,
+                    "num_predict": 1500
+                }
+            },
+            timeout=600
+        )
 
-    answer = response.json()["response"].strip()
+        response.raise_for_status()
+
+        answer = response.json()["response"].strip()
+
+    except requests.exceptions.Timeout:
+        return (
+            "Qwen took too long to generate an answer. "
+            "Try reducing the number of retrieved chunks."
+        )
+
+    except requests.exceptions.ConnectionError:
+        return (
+            "Could not connect to Ollama. "
+            "Make sure Ollama is running on your computer."
+        )
+
+    except requests.exceptions.RequestException as error:
+        return f"Ollama request failed: {error}"
 
     # Generate source references
     sources = "\n\nSource References:\n"
