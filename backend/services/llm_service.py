@@ -1,4 +1,5 @@
 
+import re
 import requests
 
 from backend.services.retrieval_service import retrieve_relevant_code
@@ -6,6 +7,27 @@ from backend.services.retrieval_service import retrieve_relevant_code
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "qwen2.5:3b"
+
+
+def generate_with_ollama(prompt):
+
+    response = requests.post(
+        OLLAMA_URL,
+        json={
+            "model": MODEL_NAME,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": 0.1,
+                "num_predict": 1800
+            }
+        },
+        timeout=600
+    )
+
+    response.raise_for_status()
+
+    return response.json()["response"].strip()
 
 
 def answer_question(query, repository=None, n_results=5):
@@ -19,23 +41,37 @@ def answer_question(query, repository=None, n_results=5):
     )
 
     if not retrieved_items:
-        return "I couldn't find sufficiently relevant code in the selected repository."
+        return (
+            "I couldn't find sufficiently relevant code "
+            "in the selected repository."
+        )
 
-    # Build context from retrieved code
+    # Build source context
     context_parts = []
+    source_references = {}
 
     for index, item in enumerate(retrieved_items, start=1):
 
         metadata = item["metadata"]
+        source_id = f"S{index}"
+
+        source_references[source_id] = {
+            "file": metadata.get("file_path", "Unknown"),
+            "name": metadata.get("name", "Unknown"),
+            "type": metadata.get("type", "Unknown"),
+            "start_line": metadata.get("start_line", "Unknown"),
+            "end_line": metadata.get("end_line", "Unknown")
+        }
 
         source = f"""
-Source [{index}]
-Repository: {metadata.get('repository')}
-File: {metadata.get('file_path')}
-Name: {metadata.get('name')}
-Type: {metadata.get('type')}
+SOURCE ID: [{source_id}]
+Repository: {metadata.get('repository', 'Unknown')}
+File: {metadata.get('file_path', 'Unknown')}
+Name: {metadata.get('name', 'Unknown')}
+Type: {metadata.get('type', 'Unknown')}
+Lines: {metadata.get('start_line', 'Unknown')}-{metadata.get('end_line', 'Unknown')}
 
-Code:
+CODE:
 {item['content'][:2500]}
 """
 
@@ -43,91 +79,160 @@ Code:
 
     context = "\n".join(context_parts)
 
-    # Build prompt
+    # Build source map
+    source_map = "\n".join(
+        f"[{source_id}] = {reference['file']} | "
+        f"{reference['name']} | {reference['type']}"
+        for source_id, reference in source_references.items()
+    )
+
+    # First pass: Generate answer
     prompt = f"""
-You are RepoMindcode, an AI assistant that explains GitHub repositories.
+You are RepoMindcode, an AI assistant that explains
+GitHub repositories.
 
-Selected repository: {repository or "All indexed repositories"}
+Answer the user's question using ONLY the retrieved code.
 
-Answer the user's question using only the retrieved source code.
+AVAILABLE SOURCE MAP:
+{source_map}
 
-Rules:
-1. Explain the code clearly and step by step.
-2. Connect related code across different files.
-3. Answer every part of the user's question.
-4. Complete all requested sections before ending.
-5. Use citations such as [1] and [2].
-6. Never invent code, filenames, or functionality.
-7. If information is missing, explicitly mention it.
-8. Avoid unnecessary code blocks.
-9. Keep the explanation organized and concise.
+STRICT RULES:
 
-Retrieved Code:
+1. Cite technical claims using [S1], [S2], etc.
+2. Every citation must support the claim.
+3. Use the source map to identify the correct file and symbol.
+4. A function and a class are different sources.
+5. Never attribute code to the wrong file.
+6. Never invent API endpoints, functions, variables or behavior.
+7. Do not assume that code exists just because it is common practice.
+8. If information is unavailable, explicitly say so.
+9. Avoid reproducing code snippets unless the exact code is present
+   in the retrieved sources.
+
+ANSWER REQUIREMENTS:
+
+1. Answer every numbered part of the question.
+2. Explain the workflow step by step.
+3. Explain how the relevant files work together.
+4. Use clear headings.
+5. Add inline citations immediately after technical claims.
+
+RETRIEVED CODE:
+
 {context}
 
-User Question:
+USER QUESTION:
+
 {query}
 
-Answer:
+Generate a complete, evidence-based answer.
 """
 
-    print("Generating answer with Qwen...")
+    print("Generating initial answer...")
 
     try:
 
-        response = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": MODEL_NAME,
-                "prompt": prompt,
-                "stream": False,
-                "options": {
-                    "temperature": 0.2,
-                    "num_predict": 1500
-                }
-            },
-            timeout=600
+        draft_answer = generate_with_ollama(prompt)
+
+        # Second pass: Verify claims and citations
+        verification_prompt = f"""
+You are a strict code-evidence reviewer.
+
+Your task is to verify and correct the draft answer below.
+
+AVAILABLE SOURCE MAP:
+{source_map}
+
+ACTUAL RETRIEVED CODE:
+{context}
+
+DRAFT ANSWER:
+{draft_answer}
+
+ORIGINAL USER QUESTION:
+{query}
+
+VERIFICATION RULES:
+
+1. Check every technical claim against the actual code.
+2. Check whether every citation refers to the correct source.
+3. Correct citations that point to the wrong file or symbol.
+4. Remove claims that are not supported by the retrieved code.
+5. If a requested detail cannot be verified, say:
+   "This detail is not available in the retrieved code."
+6. Never create new source IDs.
+7. Do not invent missing implementation details.
+8. Do not add new code examples.
+9. Preserve useful explanations that are supported by the code.
+10. Answer all requested sections as completely as the evidence allows.
+
+Return only the corrected answer with inline citations.
+Do not include a separate verification report.
+"""
+
+        print("Verifying answer and citations...")
+
+        verified_answer = generate_with_ollama(
+            verification_prompt
         )
-
-        response.raise_for_status()
-
-        answer = response.json()["response"].strip()
 
     except requests.exceptions.Timeout:
         return (
-            "Qwen took too long to generate an answer. "
+            "Qwen took too long to respond. "
             "Try reducing the number of retrieved chunks."
         )
 
     except requests.exceptions.ConnectionError:
         return (
             "Could not connect to Ollama. "
-            "Make sure Ollama is running on your computer."
+            "Make sure Ollama is running."
         )
 
     except requests.exceptions.RequestException as error:
         return f"Ollama request failed: {error}"
 
-    # Generate source references
-    sources = "\n\nSource References:\n"
+    # Validate that cited IDs actually exist
+    cited_ids = set(
+        re.findall(r"\[(S\d+)\]", verified_answer)
+    )
 
-    for index, item in enumerate(retrieved_items, start=1):
+    valid_ids = set(source_references.keys())
 
-        metadata = item["metadata"]
+    invalid_ids = cited_ids - valid_ids
 
-        sources += (
-            f"\n[{index}] "
-            f"{metadata.get('repository', 'Unknown repository')} | "
-            f"{metadata.get('file_path', 'Unknown file')} | "
-            f"{metadata.get('name', 'Unknown name')}"
+    if invalid_ids:
+        verified_answer += (
+            "\n\nWARNING: Invalid citation IDs detected: "
+            + ", ".join(sorted(invalid_ids))
         )
 
-        start_line = metadata.get("start_line")
-        end_line = metadata.get("end_line")
+    if not cited_ids:
+        verified_answer += (
+            "\n\nWARNING: No valid inline citations were generated."
+        )
 
-        if start_line is not None and end_line is not None:
-            sources += f" | Lines {start_line}-{end_line}"
+    # Build source references
+    sources = "\n\nSOURCE REFERENCES\n"
+
+    for source_id, reference in source_references.items():
+
+        sources += (
+            f"\n[{source_id}] "
+            f"{reference['file']} | "
+            f"{reference['name']} | "
+            f"{reference['type']}"
+        )
+
+        if (
+            reference["start_line"] != "Unknown"
+            and reference["end_line"] != "Unknown"
+        ):
+            sources += (
+                f" | Lines "
+                f"{reference['start_line']}-"
+                f"{reference['end_line']}"
+            )
 
         sources += "\n"
 
-    return answer + sources
+    return verified_answer + sources

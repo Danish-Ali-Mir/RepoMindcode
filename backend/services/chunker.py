@@ -1,5 +1,10 @@
 
-def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2):
+def create_chunks(
+    parsed_items,
+    repository=None,
+    max_chunk_size=1500,
+    overlap=2
+):
 
     chunks = []
 
@@ -12,13 +17,28 @@ def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2)
 
         lines = code.splitlines()
 
+        file_path = item.get("file_path", "unknown")
+        item_type = item.get("type", "unknown")
+        item_name = item.get("name", "unknown")
+
+        # Identify the source file
+        file_name = file_path.replace("\\", "/").split("/")[-1]
+
+        # Identify the module containing this code
+        module_name = file_name.rsplit(".", 1)[0]
+
+        # Build structural metadata
         metadata = {
             "repository": repository or "unknown",
-            "type": item["type"],
-            "name": item["name"],
-            "file_path": item["file_path"],
+            "type": item_type,
+            "name": item_name,
+            "file_path": file_path,
+            "file_name": file_name,
+            "module_name": module_name,
             "language": "python",
-            "docstring": item.get("docstring") or ""
+            "docstring": item.get("docstring") or "",
+            "parent_module": module_name,
+            "relationship_group": f"{repository or 'unknown'}:{file_path}"
         }
 
         original_start_line = item.get("start_line", 0)
@@ -53,11 +73,15 @@ def create_chunks(parsed_items, repository=None, max_chunk_size=1500, overlap=2)
                     else []
                 )
 
-                chunk_start_index = line_index - len(current_chunk) + 1
+                chunk_start_index = (
+                    line_index - len(current_chunk) + 1
+                )
 
                 chunk_number += 1
 
-        if current_chunk and (chunk_number == 1 or len(current_chunk) > overlap):
+        if current_chunk and (
+            chunk_number == 1 or len(current_chunk) > overlap
+        ):
 
             chunks.append({
                 "content": "\n".join(current_chunk),

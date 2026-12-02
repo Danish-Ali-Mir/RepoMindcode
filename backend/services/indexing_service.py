@@ -52,6 +52,27 @@ def index_repository(repo_url):
 
     print("Total chunks:", len(chunks))
 
+    # Display structural metadata statistics
+    print("\nChecking chunk metadata...")
+
+    files = set()
+    modules = set()
+    relationship_groups = set()
+
+    for chunk in chunks:
+
+        metadata = chunk["metadata"]
+
+        files.add(metadata.get("file_name"))
+        modules.add(metadata.get("module_name"))
+        relationship_groups.add(
+            metadata.get("relationship_group")
+        )
+
+    print("Unique files:", len(files))
+    print("Unique modules:", len(modules))
+    print("Relationship groups:", len(relationship_groups))
+
     print("\nCreating embeddings...")
 
     embedded_chunks = create_embeddings(chunks)
@@ -68,5 +89,9 @@ def index_repository(repo_url):
         "repository": repository["name"],
         "parsed_items": len(all_parsed_items),
         "chunks": len(chunks),
-        "stored": stored_count
+        "embeddings": len(embedded_chunks),
+        "stored": stored_count,
+        "unique_files": len(files),
+        "unique_modules": len(modules),
+        "relationship_groups": len(relationship_groups)
     }
