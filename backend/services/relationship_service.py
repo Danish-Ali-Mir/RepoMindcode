@@ -1,7 +1,54 @@
 
+import ast
+import builtins
 import json
 
 from backend.services.vector_store import get_repository_chunks
+
+
+def extract_imports(chunks):
+
+    external_modules = set()
+    external_symbols = set()
+
+    for chunk in chunks:
+
+        metadata = chunk["metadata"]
+
+        if metadata.get("type") != "import":
+            continue
+
+        code = chunk["content"]
+
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            continue
+
+        for node in ast.walk(tree):
+
+            if isinstance(node, ast.Import):
+
+                for alias in node.names:
+
+                    external_modules.add(
+                        alias.asname or alias.name.split(".")[0]
+                    )
+
+            elif isinstance(node, ast.ImportFrom):
+
+                if node.module:
+                    external_modules.add(
+                        node.module.split(".")[0]
+                    )
+
+                for alias in node.names:
+
+                    external_symbols.add(
+                        alias.asname or alias.name
+                    )
+
+    return external_modules, external_symbols
 
 
 def build_relationship_graph(repository):
@@ -10,11 +57,13 @@ def build_relationship_graph(repository):
 
     chunks = get_repository_chunks(repository)
 
-    # Store unique code structures
     nodes = {}
     symbols = {}
 
-    # First pass: identify functions, classes and modules
+    # Identify imported libraries and symbols
+    external_modules, external_symbols = extract_imports(chunks)
+
+    # First pass: identify code structures
     for chunk in chunks:
 
         metadata = chunk["metadata"]
@@ -39,10 +88,15 @@ def build_relationship_graph(repository):
 
             symbols.setdefault(name, []).append(node_id)
 
-    edges = []
+    internal_edges = []
+    external_calls = []
+    builtin_calls = []
     unresolved_calls = []
 
-    # Second pass: identify relationships
+    seen_edges = set()
+    seen_calls = set()
+
+    # Second pass: classify detected calls
     for chunk in chunks:
 
         metadata = chunk["metadata"]
@@ -64,21 +118,62 @@ def build_relationship_graph(repository):
 
         for call in calls:
 
-            # Get the final name from calls such as model.predict()
             target_name = call.split(".")[-1]
+            root_name = call.split(".")[0]
 
+            # Internal repository relationship
             matching_targets = symbols.get(target_name, [])
 
             if matching_targets:
 
                 for target_id in matching_targets:
 
-                    edges.append({
-                        "source": caller_id,
-                        "target": target_id,
-                        "call": call
-                    })
+                    edge_key = (caller_id, target_id, call)
 
+                    if edge_key not in seen_edges:
+
+                        internal_edges.append({
+                            "source": caller_id,
+                            "target": target_id,
+                            "call": call
+                        })
+
+                        seen_edges.add(edge_key)
+
+                continue
+
+            call_key = (caller_id, call)
+
+            if call_key in seen_calls:
+                continue
+
+            seen_calls.add(call_key)
+
+            # Python built-in function
+            if (
+                target_name in dir(builtins)
+                and hasattr(builtins, target_name)
+                and callable(getattr(builtins, target_name))
+            ):
+
+                builtin_calls.append({
+                    "source": caller_id,
+                    "call": call
+                })
+
+            # External library call
+            elif (
+                root_name in external_modules
+                or root_name in external_symbols
+                or target_name in external_symbols
+            ):
+
+                external_calls.append({
+                    "source": caller_id,
+                    "call": call
+                })
+
+            # Unknown or unresolved call
             else:
 
                 unresolved_calls.append({
@@ -90,6 +185,8 @@ def build_relationship_graph(repository):
     return {
         "repository": repository,
         "nodes": list(nodes.values()),
-        "edges": edges,
+        "edges": internal_edges,
+        "external_calls": external_calls,
+        "builtin_calls": builtin_calls,
         "unresolved_calls": unresolved_calls
     }
