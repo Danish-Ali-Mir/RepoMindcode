@@ -3,7 +3,7 @@ from backend.services.embedding_service import create_embeddings
 from backend.services.vector_store import search_code
 
 
-# Small ranking adjustments for useful code structures
+# Ranking adjustments for useful code structures
 TYPE_PRIORITY = {
     "function": 0.20,
     "class": 0.15,
@@ -74,15 +74,16 @@ def retrieve_relevant_code(
             "relevance_score": relevance_score
         })
 
-    # Sort by relevance
+    # Sort candidates by relevance
     candidates.sort(
         key=lambda item: item["relevance_score"]
     )
 
-    # Select diverse results
     selected_items = []
     seen_structures = set()
+    seen_files = set()
 
+    # First pass: select the best result from each file
     for item in candidates:
 
         metadata = item["metadata"]
@@ -91,7 +92,6 @@ def retrieve_relevant_code(
         name = metadata.get("name", "unknown")
         code_type = metadata.get("type", "unknown")
 
-        # Avoid retrieving the same structure repeatedly
         structure_key = (
             file_path,
             name,
@@ -101,10 +101,40 @@ def retrieve_relevant_code(
         if structure_key in seen_structures:
             continue
 
-        selected_items.append(item)
-        seen_structures.add(structure_key)
+        if file_path not in seen_files:
+
+            selected_items.append(item)
+
+            seen_structures.add(structure_key)
+            seen_files.add(file_path)
 
         if len(selected_items) >= n_results:
             break
+
+    # Second pass: fill remaining slots by relevance
+    if len(selected_items) < n_results:
+
+        for item in candidates:
+
+            metadata = item["metadata"]
+
+            file_path = metadata.get("file_path", "unknown")
+            name = metadata.get("name", "unknown")
+            code_type = metadata.get("type", "unknown")
+
+            structure_key = (
+                file_path,
+                name,
+                code_type
+            )
+
+            if structure_key in seen_structures:
+                continue
+
+            selected_items.append(item)
+            seen_structures.add(structure_key)
+
+            if len(selected_items) >= n_results:
+                break
 
     return selected_items

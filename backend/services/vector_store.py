@@ -2,13 +2,17 @@
 import chromadb
 
 
-client = chromadb.PersistentClient(path="storage/chroma")
+# Initialize ChromaDB
+client = chromadb.PersistentClient(
+    path="storage/chroma"
+)
 
 collection = client.get_or_create_collection(
     name="repomind_code"
 )
 
 
+# Store code embeddings
 def store_embeddings(embedded_chunks):
 
     if not embedded_chunks:
@@ -23,6 +27,7 @@ def store_embeddings(embedded_chunks):
 
     # Remove old records only for these repositories
     for repository in repositories:
+
         collection.delete(
             where={"repository": repository}
         )
@@ -49,7 +54,7 @@ def store_embeddings(embedded_chunks):
         metadatas.append(metadata)
         embeddings.append(chunk["embedding"])
 
-    # Store the latest repository data
+    # Store updated repository data
     collection.add(
         ids=ids,
         documents=documents,
@@ -60,7 +65,12 @@ def store_embeddings(embedded_chunks):
     return len(ids)
 
 
-def search_code(query_embedding, n_results=3, repository=None):
+# Search code using semantic similarity
+def search_code(
+    query_embedding,
+    n_results=3,
+    repository=None
+):
 
     search_options = {
         "query_embeddings": [query_embedding],
@@ -73,10 +83,38 @@ def search_code(query_embedding, n_results=3, repository=None):
     }
 
     if repository:
+
         search_options["where"] = {
             "repository": repository
         }
 
-    results = collection.query(**search_options)
+    results = collection.query(
+        **search_options
+    )
 
     return results
+
+
+# Retrieve all chunks from a repository
+def get_repository_chunks(repository):
+
+    results = collection.get(
+        where={
+            "repository": repository
+        },
+        include=[
+            "documents",
+            "metadatas"
+        ]
+    )
+
+    repository_chunks = []
+
+    for index, document in enumerate(results["documents"]):
+
+        repository_chunks.append({
+            "content": document,
+            "metadata": results["metadatas"][index]
+        })
+
+    return repository_chunks

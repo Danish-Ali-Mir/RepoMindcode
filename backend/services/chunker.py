@@ -1,4 +1,7 @@
 
+import json
+
+
 def create_chunks(
     parsed_items,
     repository=None,
@@ -27,7 +30,13 @@ def create_chunks(
         # Identify the module containing this code
         module_name = file_name.rsplit(".", 1)[0]
 
-        # Build structural metadata
+        # Extract function and method calls
+        calls = item.get("calls", [])
+
+        # Ensure calls are stored as a JSON string
+        calls_json = json.dumps(calls)
+
+        # Build structural and relationship metadata
         metadata = {
             "repository": repository or "unknown",
             "type": item_type,
@@ -38,7 +47,11 @@ def create_chunks(
             "language": "python",
             "docstring": item.get("docstring") or "",
             "parent_module": module_name,
-            "relationship_group": f"{repository or 'unknown'}:{file_path}"
+            "relationship_group": (
+                f"{repository or 'unknown'}:{file_path}"
+            ),
+            "calls": calls_json,
+            "calls_count": len(calls)
         }
 
         original_start_line = item.get("start_line", 0)
@@ -59,12 +72,17 @@ def create_chunks(
                     "content": current_text,
                     "metadata": {
                         **metadata,
-                        "start_line": original_start_line + chunk_start_index,
-                        "end_line": original_start_line + line_index,
+                        "start_line": (
+                            original_start_line + chunk_start_index
+                        ),
+                        "end_line": (
+                            original_start_line + line_index
+                        ),
                         "chunk_number": chunk_number
                     }
                 })
 
+                # Preserve overlapping lines
                 overlap_count = min(overlap, len(current_chunk))
 
                 current_chunk = (
@@ -79,6 +97,7 @@ def create_chunks(
 
                 chunk_number += 1
 
+        # Store the remaining lines
         if current_chunk and (
             chunk_number == 1 or len(current_chunk) > overlap
         ):
@@ -87,8 +106,12 @@ def create_chunks(
                 "content": "\n".join(current_chunk),
                 "metadata": {
                     **metadata,
-                    "start_line": original_start_line + chunk_start_index,
-                    "end_line": original_start_line + len(lines) - 1,
+                    "start_line": (
+                        original_start_line + chunk_start_index
+                    ),
+                    "end_line": (
+                        original_start_line + len(lines) - 1
+                    ),
                     "chunk_number": chunk_number
                 }
             })

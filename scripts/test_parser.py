@@ -1,8 +1,8 @@
 
 from backend.services.parser import parse_python_file
 
-file_path = "train_model.py"
 
+# Sample crop prediction training pipeline
 source_code = '''
 import joblib
 import pandas as pd
@@ -19,6 +19,7 @@ x_train, x_test, y_train, y_test = train_test_split(
 )
 
 model = RandomForestClassifier(random_state=42)
+
 model.fit(x_train, y_train)
 
 print("Accuracy:", model.score(x_test, y_test))
@@ -26,17 +27,50 @@ print("Accuracy:", model.score(x_test, y_test))
 joblib.dump(model, "crop_model.joblib")
 '''
 
-parsed_items = parse_python_file(file_path, source_code)
+
+# Parse the Python file
+parsed_items = parse_python_file(
+    "train_model.py",
+    source_code
+)
+
 
 print("\nRepoMindcode Parser Test")
 print("=" * 50)
 
+
+# Display extracted code structures
 for index, item in enumerate(parsed_items, start=1):
+
     print(f"\nItem {index}")
+    print("-" * 40)
+
     print("Type:", item["type"])
     print("Name:", item["name"])
     print("File:", item["file_path"])
-    print("Code:")
+
+    # Display extracted function and method calls
+    print("Calls:", item.get("calls", []))
+
+    print("\nCode:")
     print(item["code"])
 
-print("\nTotal parsed items:", len(parsed_items))
+
+# Display summary
+print("\n" + "=" * 50)
+print("Parser Summary")
+print("=" * 50)
+
+print("Total parsed items:", len(parsed_items))
+
+for item_type in ["import", "function", "class", "module"]:
+
+    count = sum(
+        1 for item in parsed_items
+        if item["type"] == item_type
+    )
+
+    print(f"Total {item_type}s:", count)
+
+
+print("\nParser test completed!")

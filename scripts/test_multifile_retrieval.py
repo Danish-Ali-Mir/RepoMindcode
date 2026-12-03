@@ -10,8 +10,8 @@ print("=" * 60)
 
 results = retrieve_relevant_code(
     query=question,
-    n_results=10,
-    max_distance=2.0,
+    n_results=5,
+    max_distance=1.50,
     repository=repository
 )
 
@@ -28,6 +28,7 @@ else:
         print("Name:", metadata.get("name"))
         print("Type:", metadata.get("type"))
         print("Distance:", round(item["distance"], 4))
+        print("Relevance score:", round(item["relevance_score"], 4))
         print("\nCode:")
         print(item["content"][:500])
 
