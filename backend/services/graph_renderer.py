@@ -36,7 +36,8 @@ def render_codebase_graph(
         width="100%",
         directed=True,
         bgcolor="#111827",
-        font_color="white"
+        font_color="white",
+        cdn_resources="in_line"
     )
 
     network.barnes_hut(
@@ -85,8 +86,7 @@ def render_codebase_graph(
             arrows="to"
         )
 
-    network.write_html(
-        output_path,
+    html_content = network.generate_html(
         notebook=False
     )
 
@@ -106,11 +106,13 @@ def render_codebase_graph(
     edge_metadata = graph_data["edges"]
 
     metadata_json = json.dumps(
-        node_metadata
+        node_metadata,
+        ensure_ascii=True
     ).replace("</", "<\\/")
 
     edges_json = json.dumps(
-        edge_metadata
+        edge_metadata,
+        ensure_ascii=True
     ).replace("</", "<\\/")
 
     panel_html = """
@@ -287,9 +289,19 @@ def render_codebase_graph(
             closeButton.textContent = "Clear Selection";
 
             closeButton.onclick = function() {
-                detailsPanel.innerHTML =
-                    "<h3>Node Explorer</h3>" +
-                    "<p>Click any graph node to explore its details.</p>";
+                detailsPanel.replaceChildren();
+
+                addTextElement(
+                    detailsPanel,
+                    "h3",
+                    "Node Explorer"
+                );
+
+                addTextElement(
+                    detailsPanel,
+                    "p",
+                    "Click any graph node to explore its details."
+                );
             };
 
             detailsPanel.appendChild(closeButton);
@@ -312,9 +324,6 @@ def render_codebase_graph(
         .replace("__NODE_METADATA__", metadata_json)
         .replace("__EDGE_METADATA__", edges_json)
     )
-
-    with open(output_path, "r", encoding="utf-8") as file:
-        html_content = file.read()
 
     html_content = html_content.replace(
         "</body>",
