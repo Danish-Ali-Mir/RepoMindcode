@@ -117,6 +117,70 @@ def render_codebase_graph(
 
     panel_html = """
     <style>
+        body {
+            font-family: Arial, sans-serif;
+        }
+
+        #graph-controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            width: 250px;
+            max-height: 85vh;
+            overflow-y: auto;
+            background: #1f2937;
+            color: white;
+            padding: 18px;
+            border-radius: 12px;
+            z-index: 9998;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+        }
+
+        #graph-controls h3 {
+            margin-top: 0;
+            color: #60a5fa;
+        }
+
+        #graph-controls h4 {
+            margin-bottom: 8px;
+        }
+
+        #graph-controls input[type="text"] {
+            width: 94%;
+            padding: 8px;
+            border: none;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+
+        #graph-controls label {
+            display: block;
+            margin: 8px 0;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        #graph-controls button,
+        #node-details button {
+            background: #374151;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        #graph-controls button:hover,
+        #node-details button:hover {
+            background: #4b5563;
+        }
+
+        #filter-count {
+            font-size: 12px;
+            color: #9ca3af;
+            margin-top: 12px;
+        }
+
         #node-details {
             position: fixed;
             top: 20px;
@@ -144,15 +208,6 @@ def render_codebase_graph(
             overflow-wrap: anywhere;
         }
 
-        #node-details button {
-            background: #374151;
-            color: white;
-            border: none;
-            padding: 7px 12px;
-            border-radius: 5px;
-            cursor: pointer;
-        }
-
         #node-details .relationship {
             padding: 7px;
             margin: 5px 0;
@@ -163,12 +218,67 @@ def render_codebase_graph(
         }
     </style>
 
+    <div id="graph-controls">
+
+        <h3>Graph Explorer</h3>
+
+        <h4>Search Nodes</h4>
+
+        <input
+            type="text"
+            id="node-search"
+            placeholder="Search functions, classes..."
+        >
+
+        <h4>Node Categories</h4>
+
+        <label>
+            <input type="checkbox" class="node-filter" value="function" checked>
+            Functions
+        </label>
+
+        <label>
+            <input type="checkbox" class="node-filter" value="class" checked>
+            Classes
+        </label>
+
+        <label>
+            <input type="checkbox" class="node-filter" value="module" checked>
+            Modules
+        </label>
+
+        <label>
+            <input type="checkbox" class="node-filter" value="artifact" checked>
+            Artifacts
+        </label>
+
+        <h4>Relationships</h4>
+
+        <label>
+            <input type="checkbox" id="function-edges" checked>
+            Function Calls
+        </label>
+
+        <label>
+            <input type="checkbox" id="artifact-edges" checked>
+            Artifact Dependencies
+        </label>
+
+        <button id="reset-filters">
+            Reset Filters
+        </button>
+
+        <p id="filter-count"></p>
+
+    </div>
+
     <div id="node-details">
         <h3>Node Explorer</h3>
         <p>Click any graph node to explore its details.</p>
     </div>
 
     <script>
+
         const nodeMetadata = __NODE_METADATA__;
         const edgeMetadata = __EDGE_METADATA__;
 
@@ -176,11 +286,149 @@ def render_codebase_graph(
             "node-details"
         );
 
+        const searchInput = document.getElementById(
+            "node-search"
+        );
+
+        const nodeFilters = document.querySelectorAll(
+            ".node-filter"
+        );
+
+        const functionEdges = document.getElementById(
+            "function-edges"
+        );
+
+        const artifactEdges = document.getElementById(
+            "artifact-edges"
+        );
+
         function addTextElement(parent, tag, value) {
+
             const element = document.createElement(tag);
             element.textContent = value;
             parent.appendChild(element);
+
             return element;
+        }
+
+        function getEnabledTypes() {
+
+            return Array.from(nodeFilters)
+                .filter(filter => filter.checked)
+                .map(filter => filter.value);
+        }
+
+        function isNodeVisible(node) {
+
+            const enabledTypes = getEnabledTypes();
+
+            const searchValue = searchInput.value
+                .trim()
+                .toLowerCase();
+
+            const matchesType = enabledTypes.includes(
+                node.type
+            );
+
+            const matchesSearch = (
+                node.name.toLowerCase().includes(searchValue) ||
+                node.file_path.toLowerCase().includes(searchValue)
+            );
+
+            return matchesType && matchesSearch;
+        }
+
+        function isEdgeVisible(edge) {
+
+            const sourceNode = nodeMetadata[edge.source];
+            const targetNode = nodeMetadata[edge.target];
+
+            if (!sourceNode || !targetNode) {
+                return false;
+            }
+
+            if (
+                !isNodeVisible(sourceNode) ||
+                !isNodeVisible(targetNode)
+            ) {
+                return false;
+            }
+
+            if (edge.type === "artifact_dependency") {
+                return artifactEdges.checked;
+            }
+
+            if (edge.type === "function_call") {
+                return functionEdges.checked;
+            }
+
+            return true;
+        }
+
+        function applyFilters() {
+
+            const visibleNodes = [];
+
+            Object.values(nodeMetadata).forEach(node => {
+
+                const visible = isNodeVisible(node);
+
+                network.body.data.nodes.update({
+                    id: node.id,
+                    hidden: !visible
+                });
+
+                if (visible) {
+                    visibleNodes.push(node.id);
+                }
+            });
+
+            const visibleEdges = edgeMetadata.filter(
+                edge => isEdgeVisible(edge)
+            );
+
+            edgeMetadata.forEach((edge, index) => {
+
+                network.body.data.edges.update({
+                    id: network.body.data.edges.getIds()[index],
+                    hidden: !isEdgeVisible(edge)
+                });
+            });
+
+            document.getElementById(
+                "filter-count"
+            ).textContent =
+                "Visible nodes: " + visibleNodes.length +
+                " / " + Object.keys(nodeMetadata).length +
+                " | Visible relationships: " + visibleEdges.length +
+                " / " + edgeMetadata.length;
+
+            const selectedNode = network.getSelectedNodes()[0];
+
+            if (
+                selectedNode &&
+                !visibleNodes.includes(selectedNode)
+            ) {
+                network.unselectAll();
+                showEmptyDetails();
+            }
+        }
+
+        function showEmptyDetails() {
+
+            detailsPanel.replaceChildren();
+
+            addTextElement(
+                detailsPanel,
+                "h3",
+                "Node Explorer"
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Click any graph node to explore its details."
+            );
         }
 
         function addRelationshipSection(parent, title, relationships) {
@@ -188,7 +436,13 @@ def render_codebase_graph(
             addTextElement(parent, "h4", title);
 
             if (relationships.length === 0) {
-                addTextElement(parent, "p", "No relationships found.");
+
+                addTextElement(
+                    parent,
+                    "p",
+                    "No relationships found."
+                );
+
                 return;
             }
 
@@ -252,9 +506,13 @@ def render_codebase_graph(
                 node.start_line !== null &&
                 node.start_line !== undefined
             ) {
+
                 let lineInfo = "Start line: " + node.start_line;
 
-                if (node.end_line !== null && node.end_line !== undefined) {
+                if (
+                    node.end_line !== null &&
+                    node.end_line !== undefined
+                ) {
                     lineInfo += " | End line: " + node.end_line;
                 }
 
@@ -266,11 +524,15 @@ def render_codebase_graph(
             }
 
             const incoming = edgeMetadata.filter(
-                edge => edge.target === nodeId
+                edge =>
+                    edge.target === nodeId &&
+                    isEdgeVisible(edge)
             );
 
             const outgoing = edgeMetadata.filter(
-                edge => edge.source === nodeId
+                edge =>
+                    edge.source === nodeId &&
+                    isEdgeVisible(edge)
             );
 
             addRelationshipSection(
@@ -286,26 +548,56 @@ def render_codebase_graph(
             );
 
             const closeButton = document.createElement("button");
+
             closeButton.textContent = "Clear Selection";
 
             closeButton.onclick = function() {
-                detailsPanel.replaceChildren();
-
-                addTextElement(
-                    detailsPanel,
-                    "h3",
-                    "Node Explorer"
-                );
-
-                addTextElement(
-                    detailsPanel,
-                    "p",
-                    "Click any graph node to explore its details."
-                );
+                network.unselectAll();
+                showEmptyDetails();
             };
 
             detailsPanel.appendChild(closeButton);
         }
+
+        searchInput.addEventListener(
+            "input",
+            applyFilters
+        );
+
+        nodeFilters.forEach(filter => {
+
+            filter.addEventListener(
+                "change",
+                applyFilters
+            );
+        });
+
+        functionEdges.addEventListener(
+            "change",
+            applyFilters
+        );
+
+        artifactEdges.addEventListener(
+            "change",
+            applyFilters
+        );
+
+        document.getElementById(
+            "reset-filters"
+        ).addEventListener("click", function() {
+
+            searchInput.value = "";
+
+            nodeFilters.forEach(filter => {
+                filter.checked = true;
+            });
+
+            functionEdges.checked = true;
+            artifactEdges.checked = true;
+
+            applyFilters();
+            network.fit();
+        });
 
         if (typeof network !== "undefined") {
 
@@ -316,6 +608,9 @@ def render_codebase_graph(
                 }
             });
         }
+
+        applyFilters();
+
     </script>
     """
 
