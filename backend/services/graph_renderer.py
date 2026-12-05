@@ -120,7 +120,11 @@ def render_codebase_graph(
             "type": node.get("type", "unknown"),
             "file_path": node.get("file_path") or "N/A",
             "start_line": node.get("start_line"),
-            "end_line": node.get("end_line")
+            "end_line": node.get("end_line"),
+            "original_color": NODE_COLORS.get(
+                node.get("type", "unknown"),
+                "#95a5a6"
+            )
         }
 
     edge_metadata = []
@@ -132,7 +136,12 @@ def render_codebase_graph(
             "source": edge["source"],
             "target": edge["target"],
             "label": edge.get("label", ""),
-            "type": edge.get("type", "unknown")
+            "type": edge.get("type", "unknown"),
+            "original_color": (
+                "#f39c12"
+                if edge["type"] == "artifact_dependency"
+                else "#60a5fa"
+            )
         })
 
     metadata_json = json.dumps(
@@ -282,6 +291,35 @@ def render_codebase_graph(
         #analyze-impact:hover {
             background: #1d4ed8;
         }
+
+        #reset-highlighting {
+            background: #7c3aed;
+            width: 100%;
+        }
+
+        #reset-highlighting:hover {
+            background: #6d28d9;
+        }
+
+        #impact-legend {
+            margin-top: 12px;
+            padding: 10px;
+            background: #263449;
+            border-radius: 6px;
+            font-size: 12px;
+        }
+
+        .legend-item {
+            margin: 7px 0;
+        }
+
+        .legend-color {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 7px;
+        }
     </style>
 
     <div id="graph-controls">
@@ -334,6 +372,36 @@ def render_codebase_graph(
             Reset Filters
         </button>
 
+        <button id="reset-highlighting">
+            Reset Highlighting
+        </button>
+
+        <div id="impact-legend" style="display:none;">
+
+            <strong>Impact Legend</strong>
+
+            <div class="legend-item">
+                <span class="legend-color" style="background:#a855f7;"></span>
+                Selected Node
+            </div>
+
+            <div class="legend-item">
+                <span class="legend-color" style="background:#3498db;"></span>
+                Direct Impact
+            </div>
+
+            <div class="legend-item">
+                <span class="legend-color" style="background:#f59e0b;"></span>
+                Indirect Impact
+            </div>
+
+            <div class="legend-item">
+                <span class="legend-color" style="background:#64748b;"></span>
+                Unaffected
+            </div>
+
+        </div>
+
         <p id="filter-count"></p>
 
     </div>
@@ -368,6 +436,12 @@ def render_codebase_graph(
         const artifactEdges = document.getElementById(
             "artifact-edges"
         );
+
+        const impactLegend = document.getElementById(
+            "impact-legend"
+        );
+
+        let activeImpactNode = null;
 
         function addTextElement(parent, tag, value) {
 
@@ -430,6 +504,147 @@ def render_codebase_graph(
             }
 
             return true;
+        }
+
+        function getImpactNodeSets(nodeId) {
+
+            const result = impactMetadata[nodeId];
+
+            const direct = new Set();
+            const indirect = new Set();
+
+            if (!result || !result.found) {
+                return {direct, indirect};
+            }
+
+            result.direct_impacts.forEach(item => {
+                direct.add(item.id);
+            });
+
+            result.indirect_impacts.forEach(item => {
+                indirect.add(item.id);
+            });
+
+            return {direct, indirect};
+        }
+
+        function getNodeHighlight(nodeId) {
+
+            const node = nodeMetadata[nodeId];
+
+            if (!activeImpactNode) {
+
+                return {
+                    color: node.original_color,
+                    opacity: 1,
+                    size: 25
+                };
+            }
+
+            const sets = getImpactNodeSets(activeImpactNode);
+
+            if (nodeId === activeImpactNode) {
+
+                return {
+                    color: "#a855f7",
+                    opacity: 1,
+                    size: 38
+                };
+            }
+
+            if (sets.direct.has(nodeId)) {
+
+                return {
+                    color: "#3498db",
+                    opacity: 1,
+                    size: 32
+                };
+            }
+
+            if (sets.indirect.has(nodeId)) {
+
+                return {
+                    color: "#f59e0b",
+                    opacity: 1,
+                    size: 29
+                };
+            }
+
+            return {
+                color: "#64748b",
+                opacity: 0.2,
+                size: 18
+            };
+        }
+
+        function getEdgeHighlight(edge) {
+
+            if (!activeImpactNode) {
+
+                return {
+                    color: edge.original_color,
+                    width: 1
+                };
+            }
+
+            const sets = getImpactNodeSets(activeImpactNode);
+
+            const affectedNodes = new Set([
+                activeImpactNode,
+                ...sets.direct,
+                ...sets.indirect
+            ]);
+
+            if (
+                affectedNodes.has(edge.source) &&
+                affectedNodes.has(edge.target)
+            ) {
+
+                return {
+                    color: "#f8fafc",
+                    width: 4
+                };
+            }
+
+            return {
+                color: "#475569",
+                width: 1
+            };
+        }
+
+        function refreshGraphAppearance() {
+
+            Object.values(nodeMetadata).forEach(node => {
+
+                const highlight = getNodeHighlight(node.id);
+
+                network.body.data.nodes.update({
+                    id: node.id,
+                    color: {
+                        background: highlight.color,
+                        border: highlight.color,
+                        highlight: {
+                            background: highlight.color,
+                            border: "#ffffff"
+                        }
+                    },
+                    size: highlight.size,
+                    opacity: highlight.opacity
+                });
+            });
+
+            edgeMetadata.forEach(edge => {
+
+                const highlight = getEdgeHighlight(edge);
+
+                network.body.data.edges.update({
+                    id: edge.id,
+                    color: highlight.color,
+                    width: highlight.width
+                });
+            });
+
+            applyFilters();
         }
 
         function applyFilters() {
@@ -607,6 +822,11 @@ def render_codebase_graph(
                 return;
             }
 
+            activeImpactNode = nodeId;
+            impactLegend.style.display = "block";
+
+            refreshGraphAppearance();
+
             addTextElement(
                 detailsPanel,
                 "h3",
@@ -653,6 +873,25 @@ def render_codebase_graph(
                 "Indirect Impacts",
                 result.indirect_impacts
             );
+
+            const resetButton = document.createElement("button");
+
+            resetButton.textContent = "Reset Highlighting";
+            resetButton.style.width = "100%";
+
+            resetButton.onclick = resetHighlighting;
+
+            detailsPanel.appendChild(resetButton);
+        }
+
+        function resetHighlighting() {
+
+            activeImpactNode = null;
+
+            impactLegend.style.display = "none";
+
+            refreshGraphAppearance();
+
         }
 
         function showNodeDetails(nodeId) {
@@ -736,8 +975,14 @@ def render_codebase_graph(
 
             impactButton.id = "analyze-impact";
             impactButton.textContent = "Analyze Impact";
+            impactButton.style.width = "100%";
 
             impactButton.onclick = function() {
+
+                detailsPanel.replaceChildren();
+
+                showNodeDetails(nodeId);
+
                 showImpactAnalysis(nodeId);
             };
 
@@ -748,7 +993,11 @@ def render_codebase_graph(
             closeButton.textContent = "Clear Selection";
 
             closeButton.onclick = function() {
+
                 network.unselectAll();
+
+                resetHighlighting();
+
                 showEmptyDetails();
             };
 
@@ -795,12 +1044,21 @@ def render_codebase_graph(
             network.fit();
         });
 
+        document.getElementById(
+            "reset-highlighting"
+        ).addEventListener(
+            "click",
+            resetHighlighting
+        );
+
         if (typeof network !== "undefined") {
 
             network.on("click", function(params) {
 
                 if (params.nodes.length > 0) {
+
                     showNodeDetails(params.nodes[0]);
+
                 }
             });
         }
