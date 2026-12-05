@@ -8,6 +8,10 @@ from backend.services.graph_visualization_service import (
     generate_visualization_data
 )
 
+from backend.services.impact_analysis_service import (
+    analyze_node_impact
+)
+
 
 NODE_COLORS = {
     "function": "#3498db",
@@ -25,6 +29,21 @@ def render_codebase_graph(
     print("Rendering interactive codebase graph...")
 
     graph_data = generate_visualization_data(repository)
+
+    print("Calculating node impact information...")
+
+    impact_metadata = {}
+
+    for node in graph_data["nodes"]:
+
+        result = analyze_node_impact(
+            repository=repository,
+            node_id=node["id"],
+            graph=graph_data,
+            verbose=False
+        )
+
+        impact_metadata[node["id"]] = result
 
     output_directory = os.path.dirname(output_path)
 
@@ -69,7 +88,7 @@ def render_codebase_graph(
             size=25
         )
 
-    for edge in graph_data["edges"]:
+    for index, edge in enumerate(graph_data["edges"]):
 
         edge_color = (
             "#f39c12"
@@ -80,6 +99,7 @@ def render_codebase_graph(
         network.add_edge(
             edge["source"],
             edge["target"],
+            id=f"edge_{index}",
             label=edge.get("label", ""),
             title=edge.get("type", "relationship"),
             color=edge_color,
@@ -103,7 +123,17 @@ def render_codebase_graph(
             "end_line": node.get("end_line")
         }
 
-    edge_metadata = graph_data["edges"]
+    edge_metadata = []
+
+    for index, edge in enumerate(graph_data["edges"]):
+
+        edge_metadata.append({
+            "id": f"edge_{index}",
+            "source": edge["source"],
+            "target": edge["target"],
+            "label": edge.get("label", ""),
+            "type": edge.get("type", "unknown")
+        })
 
     metadata_json = json.dumps(
         node_metadata,
@@ -112,6 +142,11 @@ def render_codebase_graph(
 
     edges_json = json.dumps(
         edge_metadata,
+        ensure_ascii=True
+    ).replace("</", "<\\/")
+
+    impact_json = json.dumps(
+        impact_metadata,
         ensure_ascii=True
     ).replace("</", "<\\/")
 
@@ -168,6 +203,7 @@ def render_codebase_graph(
             padding: 8px 12px;
             border-radius: 5px;
             cursor: pointer;
+            margin-top: 8px;
         }
 
         #graph-controls button:hover,
@@ -215,6 +251,36 @@ def render_codebase_graph(
             border-radius: 5px;
             font-size: 12px;
             overflow-wrap: anywhere;
+        }
+
+        #node-details .impact-item {
+            padding: 9px;
+            margin: 6px 0;
+            background: #374151;
+            border-left: 3px solid #f59e0b;
+            border-radius: 5px;
+            font-size: 12px;
+            overflow-wrap: anywhere;
+        }
+
+        #node-details .impact-summary {
+            background: #263449;
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+
+        #node-details .impact-summary p {
+            margin: 5px 0;
+        }
+
+        #analyze-impact {
+            background: #2563eb;
+            width: 100%;
+        }
+
+        #analyze-impact:hover {
+            background: #1d4ed8;
         }
     </style>
 
@@ -281,6 +347,7 @@ def render_codebase_graph(
 
         const nodeMetadata = __NODE_METADATA__;
         const edgeMetadata = __EDGE_METADATA__;
+        const impactMetadata = __IMPACT_METADATA__;
 
         const detailsPanel = document.getElementById(
             "node-details"
@@ -387,10 +454,10 @@ def render_codebase_graph(
                 edge => isEdgeVisible(edge)
             );
 
-            edgeMetadata.forEach((edge, index) => {
+            edgeMetadata.forEach(edge => {
 
                 network.body.data.edges.update({
-                    id: network.body.data.edges.getIds()[index],
+                    id: edge.id,
                     hidden: !isEdgeVisible(edge)
                 });
             });
@@ -470,6 +537,124 @@ def render_codebase_graph(
             });
         }
 
+        function addImpactItems(parent, title, impacts) {
+
+            addTextElement(parent, "h4", title);
+
+            if (!impacts || impacts.length === 0) {
+
+                addTextElement(
+                    parent,
+                    "p",
+                    "No impacts found."
+                );
+
+                return;
+            }
+
+            impacts.forEach(impact => {
+
+                const item = document.createElement("div");
+
+                item.className = "impact-item";
+
+                const name = document.createElement("strong");
+                name.textContent = impact.name;
+
+                item.appendChild(name);
+
+                addTextElement(
+                    item,
+                    "p",
+                    "Type: " + impact.type
+                );
+
+                addTextElement(
+                    item,
+                    "p",
+                    "File: " + (impact.file_path || "N/A")
+                );
+
+                addTextElement(
+                    item,
+                    "p",
+                    "Relationship: " +
+                    (impact.relationship_label || impact.relationship)
+                );
+
+                addTextElement(
+                    item,
+                    "p",
+                    "Impact depth: " + impact.depth
+                );
+
+                parent.appendChild(item);
+            });
+        }
+
+        function showImpactAnalysis(nodeId) {
+
+            const result = impactMetadata[nodeId];
+
+            if (!result || !result.found) {
+
+                addTextElement(
+                    detailsPanel,
+                    "p",
+                    "Impact analysis could not be completed."
+                );
+
+                return;
+            }
+
+            addTextElement(
+                detailsPanel,
+                "h3",
+                "Impact Analysis"
+            );
+
+            const summary = document.createElement("div");
+            summary.className = "impact-summary";
+
+            addTextElement(
+                summary,
+                "p",
+                "Direct impacts: " + result.direct_impacts.length
+            );
+
+            addTextElement(
+                summary,
+                "p",
+                "Indirect impacts: " + result.indirect_impacts.length
+            );
+
+            addTextElement(
+                summary,
+                "p",
+                "Total affected nodes: " + result.total_impacts
+            );
+
+            addTextElement(
+                summary,
+                "p",
+                "Maximum depth analyzed: " + result.max_depth
+            );
+
+            detailsPanel.appendChild(summary);
+
+            addImpactItems(
+                detailsPanel,
+                "Direct Impacts",
+                result.direct_impacts
+            );
+
+            addImpactItems(
+                detailsPanel,
+                "Indirect Impacts",
+                result.indirect_impacts
+            );
+        }
+
         function showNodeDetails(nodeId) {
 
             const node = nodeMetadata[nodeId];
@@ -547,6 +732,17 @@ def render_codebase_graph(
                 outgoing
             );
 
+            const impactButton = document.createElement("button");
+
+            impactButton.id = "analyze-impact";
+            impactButton.textContent = "Analyze Impact";
+
+            impactButton.onclick = function() {
+                showImpactAnalysis(nodeId);
+            };
+
+            detailsPanel.appendChild(impactButton);
+
             const closeButton = document.createElement("button");
 
             closeButton.textContent = "Clear Selection";
@@ -618,6 +814,7 @@ def render_codebase_graph(
         panel_html
         .replace("__NODE_METADATA__", metadata_json)
         .replace("__EDGE_METADATA__", edges_json)
+        .replace("__IMPACT_METADATA__", impact_json)
     )
 
     html_content = html_content.replace(
@@ -630,5 +827,11 @@ def render_codebase_graph(
 
     print("\nInteractive graph rendered successfully!")
     print("Output file:", output_path)
+
+    print(
+        "Impact analysis generated for",
+        len(impact_metadata),
+        "nodes."
+    )
 
     return output_path
