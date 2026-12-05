@@ -12,6 +12,10 @@ from backend.services.impact_analysis_service import (
     analyze_node_impact
 )
 
+from backend.services.dependency_path_visualization_service import (
+    generate_dependency_path_visualization
+)
+
 
 NODE_COLORS = {
     "function": "#3498db",
@@ -30,11 +34,14 @@ def render_codebase_graph(
 
     graph_data = generate_visualization_data(repository)
 
+    nodes = graph_data["nodes"]
+    edges = graph_data["edges"]
+
     print("Calculating node impact information...")
 
     impact_metadata = {}
 
-    for node in graph_data["nodes"]:
+    for node in nodes:
 
         result = analyze_node_impact(
             repository=repository,
@@ -44,6 +51,48 @@ def render_codebase_graph(
         )
 
         impact_metadata[node["id"]] = result
+
+    print("Generating dependency path information...")
+
+    dependency_path_metadata = {}
+
+    for source_node in nodes:
+
+        source_id = source_node["id"]
+
+        dependency_path_metadata[source_id] = {}
+
+        for target_node in nodes:
+
+            target_id = target_node["id"]
+
+            if source_id == target_id:
+                continue
+
+            result = generate_dependency_path_visualization(
+                repository=repository,
+                source_id=source_id,
+                target_id=target_id,
+                graph=graph_data,
+                max_depth=10,
+                max_paths=20,
+                verbose=False
+            )
+
+            if result["found"]:
+
+                dependency_path_metadata[source_id][target_id] = result
+
+    total_dependency_pairs = sum(
+        len(targets)
+        for targets in dependency_path_metadata.values()
+    )
+
+    print(
+        "Dependency paths generated for",
+        total_dependency_pairs,
+        "source-target pairs."
+    )
 
     output_directory = os.path.dirname(output_path)
 
@@ -66,7 +115,7 @@ def render_codebase_graph(
         spring_strength=0.04
     )
 
-    for node in graph_data["nodes"]:
+    for node in nodes:
 
         node_type = node.get("type", "unknown")
         node_name = node.get("label", node.get("id", "Unknown"))
@@ -88,11 +137,13 @@ def render_codebase_graph(
             size=25
         )
 
-    for index, edge in enumerate(graph_data["edges"]):
+    for index, edge in enumerate(edges):
+
+        edge_type = edge.get("type", "unknown")
 
         edge_color = (
             "#f39c12"
-            if edge["type"] == "artifact_dependency"
+            if edge_type == "artifact_dependency"
             else "#60a5fa"
         )
 
@@ -101,7 +152,7 @@ def render_codebase_graph(
             edge["target"],
             id=f"edge_{index}",
             label=edge.get("label", ""),
-            title=edge.get("type", "relationship"),
+            title=edge_type,
             color=edge_color,
             arrows="to"
         )
@@ -112,7 +163,7 @@ def render_codebase_graph(
 
     node_metadata = {}
 
-    for node in graph_data["nodes"]:
+    for node in nodes:
 
         node_metadata[node["id"]] = {
             "id": node["id"],
@@ -129,17 +180,19 @@ def render_codebase_graph(
 
     edge_metadata = []
 
-    for index, edge in enumerate(graph_data["edges"]):
+    for index, edge in enumerate(edges):
+
+        edge_type = edge.get("type", "unknown")
 
         edge_metadata.append({
             "id": f"edge_{index}",
             "source": edge["source"],
             "target": edge["target"],
             "label": edge.get("label", ""),
-            "type": edge.get("type", "unknown"),
+            "type": edge_type,
             "original_color": (
                 "#f39c12"
-                if edge["type"] == "artifact_dependency"
+                if edge_type == "artifact_dependency"
                 else "#60a5fa"
             )
         })
@@ -159,8 +212,14 @@ def render_codebase_graph(
         ensure_ascii=True
     ).replace("</", "<\\/")
 
+    dependency_json = json.dumps(
+        dependency_path_metadata,
+        ensure_ascii=True
+    ).replace("</", "<\\/")
+
     panel_html = """
     <style>
+
         body {
             font-family: Arial, sans-serif;
         }
@@ -189,12 +248,16 @@ def render_codebase_graph(
             margin-bottom: 8px;
         }
 
-        #graph-controls input[type="text"] {
-            width: 94%;
+        #graph-controls input[type="text"],
+        #graph-controls select {
+            width: 100%;
+            box-sizing: border-box;
             padding: 8px;
             border: none;
             border-radius: 5px;
             margin-bottom: 10px;
+            background: #f9fafb;
+            color: #111827;
         }
 
         #graph-controls label {
@@ -292,6 +355,15 @@ def render_codebase_graph(
             background: #1d4ed8;
         }
 
+        #show-dependency-path {
+            background: #0d9488;
+            width: 100%;
+        }
+
+        #show-dependency-path:hover {
+            background: #0f766e;
+        }
+
         #reset-highlighting {
             background: #7c3aed;
             width: 100%;
@@ -320,6 +392,7 @@ def render_codebase_graph(
             border-radius: 50%;
             margin-right: 7px;
         }
+
     </style>
 
     <div id="graph-controls">
@@ -372,6 +445,34 @@ def render_codebase_graph(
             Reset Filters
         </button>
 
+        <hr>
+
+        <h4>Dependency Path Analysis</h4>
+
+        <label for="source-node">
+            Source Node
+        </label>
+
+        <select id="source-node">
+            <option value="">Select source node</option>
+        </select>
+
+        <label for="target-node">
+            Target Node
+        </label>
+
+        <select id="target-node">
+            <option value="">Select target node</option>
+        </select>
+
+        <button id="show-dependency-path">
+            Show Dependency Path
+        </button>
+
+        <p id="path-status"></p>
+
+        <hr>
+
         <button id="reset-highlighting">
             Reset Highlighting
         </button>
@@ -407,8 +508,11 @@ def render_codebase_graph(
     </div>
 
     <div id="node-details">
+
         <h3>Node Explorer</h3>
+
         <p>Click any graph node to explore its details.</p>
+
     </div>
 
     <script>
@@ -416,6 +520,7 @@ def render_codebase_graph(
         const nodeMetadata = __NODE_METADATA__;
         const edgeMetadata = __EDGE_METADATA__;
         const impactMetadata = __IMPACT_METADATA__;
+        const dependencyPathMetadata = __DEPENDENCY_METADATA__;
 
         const detailsPanel = document.getElementById(
             "node-details"
@@ -441,15 +546,58 @@ def render_codebase_graph(
             "impact-legend"
         );
 
+        const sourceSelect = document.getElementById(
+            "source-node"
+        );
+
+        const targetSelect = document.getElementById(
+            "target-node"
+        );
+
+        const pathStatus = document.getElementById(
+            "path-status"
+        );
+
         let activeImpactNode = null;
+        let activeDependencyPath = null;
 
         function addTextElement(parent, tag, value) {
 
             const element = document.createElement(tag);
+
             element.textContent = value;
+
             parent.appendChild(element);
 
             return element;
+        }
+
+        function populateNodeSelectors() {
+
+            const nodes = Object.values(nodeMetadata);
+
+            nodes.forEach(node => {
+
+                const label =
+                    node.name + " (" +
+                    node.type + ") - " +
+                    node.file_path;
+
+                const sourceOption = document.createElement("option");
+
+                sourceOption.value = node.id;
+                sourceOption.textContent = label;
+
+                sourceSelect.appendChild(sourceOption);
+
+                const targetOption = document.createElement("option");
+
+                targetOption.value = node.id;
+                targetOption.textContent = label;
+
+                targetSelect.appendChild(targetOption);
+
+            });
         }
 
         function getEnabledTypes() {
@@ -532,11 +680,41 @@ def render_codebase_graph(
 
             const node = nodeMetadata[nodeId];
 
+            if (activeDependencyPath) {
+
+                const pathNodes = activeDependencyPath.nodeIds;
+
+                if (nodeId === activeDependencyPath.source) {
+                    return {
+                        color: "#06b6d4",
+                        size: 38
+                    };
+                }
+
+                if (nodeId === activeDependencyPath.target) {
+                    return {
+                        color: "#22c55e",
+                        size: 38
+                    };
+                }
+
+                if (pathNodes.has(nodeId)) {
+                    return {
+                        color: "#f59e0b",
+                        size: 32
+                    };
+                }
+
+                return {
+                    color: "rgba(100,116,139,0.20)",
+                    size: 18
+                };
+            }
+
             if (!activeImpactNode) {
 
                 return {
                     color: node.original_color,
-                    opacity: 1,
                     size: 25
                 };
             }
@@ -547,7 +725,6 @@ def render_codebase_graph(
 
                 return {
                     color: "#a855f7",
-                    opacity: 1,
                     size: 38
                 };
             }
@@ -556,7 +733,6 @@ def render_codebase_graph(
 
                 return {
                     color: "#3498db",
-                    opacity: 1,
                     size: 32
                 };
             }
@@ -565,19 +741,39 @@ def render_codebase_graph(
 
                 return {
                     color: "#f59e0b",
-                    opacity: 1,
                     size: 29
                 };
             }
 
             return {
-                color: "#64748b",
-                opacity: 0.2,
+                color: "rgba(100,116,139,0.20)",
                 size: 18
             };
         }
 
         function getEdgeHighlight(edge) {
+
+            if (activeDependencyPath) {
+
+                if (
+                    activeDependencyPath.edgeKeys.has(
+                        edge.source + "::" +
+                        edge.type + "::" +
+                        edge.target
+                    )
+                ) {
+
+                    return {
+                        color: "#f8fafc",
+                        width: 5
+                    };
+                }
+
+                return {
+                    color: "rgba(71,85,105,0.15)",
+                    width: 1
+                };
+            }
 
             if (!activeImpactNode) {
 
@@ -607,7 +803,7 @@ def render_codebase_graph(
             }
 
             return {
-                color: "#475569",
+                color: "rgba(71,85,105,0.15)",
                 width: 1
             };
         }
@@ -628,8 +824,7 @@ def render_codebase_graph(
                             border: "#ffffff"
                         }
                     },
-                    size: highlight.size,
-                    opacity: highlight.opacity
+                    size: highlight.size
                 });
             });
 
@@ -691,7 +886,9 @@ def render_codebase_graph(
                 selectedNode &&
                 !visibleNodes.includes(selectedNode)
             ) {
+
                 network.unselectAll();
+
                 showEmptyDetails();
             }
         }
@@ -731,6 +928,7 @@ def render_codebase_graph(
             relationships.forEach(edge => {
 
                 const item = document.createElement("div");
+
                 item.className = "relationship";
 
                 const otherNode =
@@ -774,6 +972,7 @@ def render_codebase_graph(
                 item.className = "impact-item";
 
                 const name = document.createElement("strong");
+
                 name.textContent = impact.name;
 
                 item.appendChild(name);
@@ -822,7 +1021,11 @@ def render_codebase_graph(
                 return;
             }
 
+            activeDependencyPath = null;
             activeImpactNode = nodeId;
+
+            pathStatus.textContent = "";
+
             impactLegend.style.display = "block";
 
             refreshGraphAppearance();
@@ -834,6 +1037,7 @@ def render_codebase_graph(
             );
 
             const summary = document.createElement("div");
+
             summary.className = "impact-summary";
 
             addTextElement(
@@ -873,25 +1077,167 @@ def render_codebase_graph(
                 "Indirect Impacts",
                 result.indirect_impacts
             );
+        }
 
-            const resetButton = document.createElement("button");
+        function showDependencyPath() {
 
-            resetButton.textContent = "Reset Highlighting";
-            resetButton.style.width = "100%";
+            const sourceId = sourceSelect.value;
+            const targetId = targetSelect.value;
 
-            resetButton.onclick = resetHighlighting;
+            if (!sourceId || !targetId) {
 
-            detailsPanel.appendChild(resetButton);
+                pathStatus.textContent =
+                    "Please select both source and target nodes.";
+
+                return;
+            }
+
+            if (sourceId === targetId) {
+
+                pathStatus.textContent =
+                    "Source and target must be different nodes.";
+
+                return;
+            }
+
+            const result =
+                dependencyPathMetadata[sourceId]?.[targetId];
+
+            if (!result || !result.found) {
+
+                activeDependencyPath = null;
+
+                activeImpactNode = null;
+
+                impactLegend.style.display = "none";
+
+                refreshGraphAppearance();
+
+                pathStatus.textContent =
+                    "No dependency path found between these nodes.";
+
+                return;
+            }
+
+            const nodeIds = new Set(
+                result.nodes.map(node => node.id)
+            );
+
+            const edgeKeys = new Set(
+                result.edges.map(edge =>
+                    edge.source + "::" +
+                    edge.relationship + "::" +
+                    edge.target
+                )
+            );
+
+            activeImpactNode = null;
+
+            activeDependencyPath = {
+                source: sourceId,
+                target: targetId,
+                nodeIds: nodeIds,
+                edgeKeys: edgeKeys,
+                result: result
+            };
+
+            impactLegend.style.display = "none";
+
+            refreshGraphAppearance();
+
+            const sourceName = nodeMetadata[sourceId].name;
+            const targetName = nodeMetadata[targetId].name;
+
+            pathStatus.textContent =
+                "Found " + result.total_paths +
+                " path(s).";
+
+            detailsPanel.replaceChildren();
+
+            addTextElement(
+                detailsPanel,
+                "h3",
+                "Dependency Path"
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Source: " + sourceName
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Target: " + targetName
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Total paths: " + result.total_paths
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Highlighted nodes: " + result.total_nodes
+            );
+
+            addTextElement(
+                detailsPanel,
+                "p",
+                "Highlighted edges: " + result.total_edges
+            );
+
+            result.paths.forEach((pathData, index) => {
+
+                addTextElement(
+                    detailsPanel,
+                    "h4",
+                    "Path " + (index + 1)
+                );
+
+                pathData.path.forEach((node, nodeIndex) => {
+
+                    addTextElement(
+                        detailsPanel,
+                        "p",
+                        (nodeIndex + 1) + ". " +
+                        node.name + " (" + node.type + ")"
+                    );
+                });
+
+                pathData.relationships.forEach(edge => {
+
+                    const source = nodeMetadata[edge.source];
+                    const target = nodeMetadata[edge.target];
+
+                    addTextElement(
+                        detailsPanel,
+                        "p",
+                        (source ? source.name : edge.source) +
+                        " → " +
+                        (target ? target.name : edge.target) +
+                        " (" + edge.relationship + ")"
+                    );
+                });
+            });
         }
 
         function resetHighlighting() {
 
             activeImpactNode = null;
 
+            activeDependencyPath = null;
+
             impactLegend.style.display = "none";
+
+            pathStatus.textContent = "";
 
             refreshGraphAppearance();
 
+            showEmptyDetails();
         }
 
         function showNodeDetails(nodeId) {
@@ -937,6 +1283,7 @@ def render_codebase_graph(
                     node.end_line !== null &&
                     node.end_line !== undefined
                 ) {
+
                     lineInfo += " | End line: " + node.end_line;
                 }
 
@@ -974,7 +1321,9 @@ def render_codebase_graph(
             const impactButton = document.createElement("button");
 
             impactButton.id = "analyze-impact";
+
             impactButton.textContent = "Analyze Impact";
+
             impactButton.style.width = "100%";
 
             impactButton.onclick = function() {
@@ -997,8 +1346,6 @@ def render_codebase_graph(
                 network.unselectAll();
 
                 resetHighlighting();
-
-                showEmptyDetails();
             };
 
             detailsPanel.appendChild(closeButton);
@@ -1038,9 +1385,11 @@ def render_codebase_graph(
             });
 
             functionEdges.checked = true;
+
             artifactEdges.checked = true;
 
             applyFilters();
+
             network.fit();
         });
 
@@ -1051,6 +1400,13 @@ def render_codebase_graph(
             resetHighlighting
         );
 
+        document.getElementById(
+            "show-dependency-path"
+        ).addEventListener(
+            "click",
+            showDependencyPath
+        );
+
         if (typeof network !== "undefined") {
 
             network.on("click", function(params) {
@@ -1058,10 +1414,11 @@ def render_codebase_graph(
                 if (params.nodes.length > 0) {
 
                     showNodeDetails(params.nodes[0]);
-
                 }
             });
         }
+
+        populateNodeSelectors();
 
         applyFilters();
 
@@ -1073,6 +1430,7 @@ def render_codebase_graph(
         .replace("__NODE_METADATA__", metadata_json)
         .replace("__EDGE_METADATA__", edges_json)
         .replace("__IMPACT_METADATA__", impact_json)
+        .replace("__DEPENDENCY_METADATA__", dependency_json)
     )
 
     html_content = html_content.replace(
@@ -1084,12 +1442,19 @@ def render_codebase_graph(
         file.write(html_content)
 
     print("\nInteractive graph rendered successfully!")
+
     print("Output file:", output_path)
 
     print(
         "Impact analysis generated for",
         len(impact_metadata),
         "nodes."
+    )
+
+    print(
+        "Dependency paths generated for",
+        total_dependency_pairs,
+        "source-target pairs."
     )
 
     return output_path
