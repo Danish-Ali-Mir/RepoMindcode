@@ -16,6 +16,10 @@ from backend.services.dependency_path_visualization_service import (
     generate_dependency_path_visualization
 )
 
+from backend.services.architecture_insights_service import (
+    generate_architecture_insights
+)
+
 
 NODE_COLORS = {
     "function": "#3498db",
@@ -36,6 +40,14 @@ def render_codebase_graph(
 
     nodes = graph_data["nodes"]
     edges = graph_data["edges"]
+
+    print("Generating architecture insights...")
+
+    architecture_insights = generate_architecture_insights(
+        repository=repository,
+        graph=graph_data,
+        verbose=False
+    )
 
     print("Calculating node impact information...")
 
@@ -80,7 +92,6 @@ def render_codebase_graph(
             )
 
             if result["found"]:
-
                 dependency_path_metadata[source_id][target_id] = result
 
     total_dependency_pairs = sum(
@@ -129,10 +140,7 @@ def render_codebase_graph(
                 f"Type: {node_type}<br>"
                 f"File: {file_path}"
             ),
-            color=NODE_COLORS.get(
-                node_type,
-                "#95a5a6"
-            ),
+            color=NODE_COLORS.get(node_type, "#95a5a6"),
             shape="dot",
             size=25
         )
@@ -157,9 +165,7 @@ def render_codebase_graph(
             arrows="to"
         )
 
-    html_content = network.generate_html(
-        notebook=False
-    )
+    html_content = network.generate_html(notebook=False)
 
     node_metadata = {}
 
@@ -197,25 +203,17 @@ def render_codebase_graph(
             )
         })
 
-    metadata_json = json.dumps(
-        node_metadata,
-        ensure_ascii=True
-    ).replace("</", "<\\/")
+    def serialize(data):
+        return json.dumps(
+            data,
+            ensure_ascii=True
+        ).replace("</", "<\\/")
 
-    edges_json = json.dumps(
-        edge_metadata,
-        ensure_ascii=True
-    ).replace("</", "<\\/")
-
-    impact_json = json.dumps(
-        impact_metadata,
-        ensure_ascii=True
-    ).replace("</", "<\\/")
-
-    dependency_json = json.dumps(
-        dependency_path_metadata,
-        ensure_ascii=True
-    ).replace("</", "<\\/")
+    metadata_json = serialize(node_metadata)
+    edges_json = serialize(edge_metadata)
+    impact_json = serialize(impact_metadata)
+    dependency_json = serialize(dependency_path_metadata)
+    architecture_json = serialize(architecture_insights)
 
     panel_html = """
     <style>
@@ -228,7 +226,7 @@ def render_codebase_graph(
             position: fixed;
             top: 20px;
             left: 20px;
-            width: 250px;
+            width: 270px;
             max-height: 85vh;
             overflow-y: auto;
             background: #1f2937;
@@ -351,26 +349,14 @@ def render_codebase_graph(
             width: 100%;
         }
 
-        #analyze-impact:hover {
-            background: #1d4ed8;
-        }
-
         #show-dependency-path {
             background: #0d9488;
             width: 100%;
         }
 
-        #show-dependency-path:hover {
-            background: #0f766e;
-        }
-
         #reset-highlighting {
             background: #7c3aed;
             width: 100%;
-        }
-
-        #reset-highlighting:hover {
-            background: #6d28d9;
         }
 
         #impact-legend {
@@ -379,6 +365,49 @@ def render_codebase_graph(
             background: #263449;
             border-radius: 6px;
             font-size: 12px;
+        }
+
+        #architecture-insights {
+            margin-top: 10px;
+        }
+
+        .insight-item {
+            padding: 10px;
+            margin: 8px 0;
+            background: #374151;
+            border-radius: 6px;
+            border-left: 3px solid #60a5fa;
+        }
+
+        .insight-item.warning {
+            border-left-color: #f59e0b;
+        }
+
+        .insight-item.error {
+            border-left-color: #ef4444;
+        }
+
+        .insight-item.success {
+            border-left-color: #22c55e;
+        }
+
+        .insight-title {
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+
+        .insight-description {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #d1d5db;
+            overflow-wrap: anywhere;
+        }
+
+        .insight-meta {
+            font-size: 10px;
+            color: #9ca3af;
+            margin-top: 7px;
         }
 
         .legend-item {
@@ -398,6 +427,16 @@ def render_codebase_graph(
     <div id="graph-controls">
 
         <h3>Graph Explorer</h3>
+
+        <h4>Architecture Insights</h4>
+
+        <p id="insight-count"
+           style="font-size:12px;color:#9ca3af;">
+        </p>
+
+        <div id="architecture-insights"></div>
+
+        <hr>
 
         <h4>Search Nodes</h4>
 
@@ -449,17 +488,13 @@ def render_codebase_graph(
 
         <h4>Dependency Path Analysis</h4>
 
-        <label for="source-node">
-            Source Node
-        </label>
+        <label for="source-node">Source Node</label>
 
         <select id="source-node">
             <option value="">Select source node</option>
         </select>
 
-        <label for="target-node">
-            Target Node
-        </label>
+        <label for="target-node">Target Node</label>
 
         <select id="target-node">
             <option value="">Select target node</option>
@@ -521,42 +556,17 @@ def render_codebase_graph(
         const edgeMetadata = __EDGE_METADATA__;
         const impactMetadata = __IMPACT_METADATA__;
         const dependencyPathMetadata = __DEPENDENCY_METADATA__;
+        const architectureInsights = __ARCHITECTURE_INSIGHTS__;
 
-        const detailsPanel = document.getElementById(
-            "node-details"
-        );
-
-        const searchInput = document.getElementById(
-            "node-search"
-        );
-
-        const nodeFilters = document.querySelectorAll(
-            ".node-filter"
-        );
-
-        const functionEdges = document.getElementById(
-            "function-edges"
-        );
-
-        const artifactEdges = document.getElementById(
-            "artifact-edges"
-        );
-
-        const impactLegend = document.getElementById(
-            "impact-legend"
-        );
-
-        const sourceSelect = document.getElementById(
-            "source-node"
-        );
-
-        const targetSelect = document.getElementById(
-            "target-node"
-        );
-
-        const pathStatus = document.getElementById(
-            "path-status"
-        );
+        const detailsPanel = document.getElementById("node-details");
+        const searchInput = document.getElementById("node-search");
+        const nodeFilters = document.querySelectorAll(".node-filter");
+        const functionEdges = document.getElementById("function-edges");
+        const artifactEdges = document.getElementById("artifact-edges");
+        const impactLegend = document.getElementById("impact-legend");
+        const sourceSelect = document.getElementById("source-node");
+        const targetSelect = document.getElementById("target-node");
+        const pathStatus = document.getElementById("path-status");
 
         let activeImpactNode = null;
         let activeDependencyPath = null;
@@ -564,19 +574,84 @@ def render_codebase_graph(
         function addTextElement(parent, tag, value) {
 
             const element = document.createElement(tag);
-
             element.textContent = value;
-
             parent.appendChild(element);
 
             return element;
         }
 
+        function renderArchitectureInsights() {
+
+            const container = document.getElementById(
+                "architecture-insights"
+            );
+
+            const countElement = document.getElementById(
+                "insight-count"
+            );
+
+            container.replaceChildren();
+
+            const insights = architectureInsights.insights || [];
+
+            countElement.textContent =
+                "Total insights: " + insights.length;
+
+            if (insights.length === 0) {
+
+                addTextElement(
+                    container,
+                    "p",
+                    "No architecture insights were generated."
+                );
+
+                return;
+            }
+
+            insights.forEach(insight => {
+
+                const item = document.createElement("div");
+
+                item.className = "insight-item";
+
+                if (insight.severity === "warning") {
+                    item.classList.add("warning");
+                }
+
+                if (insight.severity === "error") {
+                    item.classList.add("error");
+                }
+
+                if (insight.severity === "success") {
+                    item.classList.add("success");
+                }
+
+                addTextElement(
+                    item,
+                    "div",
+                    insight.title
+                ).className = "insight-title";
+
+                addTextElement(
+                    item,
+                    "div",
+                    insight.description
+                ).className = "insight-description";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Category: " + insight.category +
+                    " | Severity: " + insight.severity
+                ).className = "insight-meta";
+
+                container.appendChild(item);
+            });
+        }
+
         function populateNodeSelectors() {
 
-            const nodes = Object.values(nodeMetadata);
-
-            nodes.forEach(node => {
+            Object.values(nodeMetadata).forEach(node => {
 
                 const label =
                     node.name + " (" +
@@ -596,7 +671,6 @@ def render_codebase_graph(
                 targetOption.textContent = label;
 
                 targetSelect.appendChild(targetOption);
-
             });
         }
 
@@ -615,14 +689,11 @@ def render_codebase_graph(
                 .trim()
                 .toLowerCase();
 
-            const matchesType = enabledTypes.includes(
-                node.type
-            );
+            const matchesType = enabledTypes.includes(node.type);
 
-            const matchesSearch = (
+            const matchesSearch =
                 node.name.toLowerCase().includes(searchValue) ||
-                node.file_path.toLowerCase().includes(searchValue)
-            );
+                node.file_path.toLowerCase().includes(searchValue);
 
             return matchesType && matchesSearch;
         }
@@ -685,24 +756,15 @@ def render_codebase_graph(
                 const pathNodes = activeDependencyPath.nodeIds;
 
                 if (nodeId === activeDependencyPath.source) {
-                    return {
-                        color: "#06b6d4",
-                        size: 38
-                    };
+                    return {color: "#06b6d4", size: 38};
                 }
 
                 if (nodeId === activeDependencyPath.target) {
-                    return {
-                        color: "#22c55e",
-                        size: 38
-                    };
+                    return {color: "#22c55e", size: 38};
                 }
 
                 if (pathNodes.has(nodeId)) {
-                    return {
-                        color: "#f59e0b",
-                        size: 32
-                    };
+                    return {color: "#f59e0b", size: 32};
                 }
 
                 return {
@@ -712,7 +774,6 @@ def render_codebase_graph(
             }
 
             if (!activeImpactNode) {
-
                 return {
                     color: node.original_color,
                     size: 25
@@ -722,27 +783,15 @@ def render_codebase_graph(
             const sets = getImpactNodeSets(activeImpactNode);
 
             if (nodeId === activeImpactNode) {
-
-                return {
-                    color: "#a855f7",
-                    size: 38
-                };
+                return {color: "#a855f7", size: 38};
             }
 
             if (sets.direct.has(nodeId)) {
-
-                return {
-                    color: "#3498db",
-                    size: 32
-                };
+                return {color: "#3498db", size: 32};
             }
 
             if (sets.indirect.has(nodeId)) {
-
-                return {
-                    color: "#f59e0b",
-                    size: 29
-                };
+                return {color: "#f59e0b", size: 29};
             }
 
             return {
@@ -762,11 +811,7 @@ def render_codebase_graph(
                         edge.target
                     )
                 ) {
-
-                    return {
-                        color: "#f8fafc",
-                        width: 5
-                    };
+                    return {color: "#f8fafc", width: 5};
                 }
 
                 return {
@@ -776,7 +821,6 @@ def render_codebase_graph(
             }
 
             if (!activeImpactNode) {
-
                 return {
                     color: edge.original_color,
                     width: 1
@@ -795,11 +839,7 @@ def render_codebase_graph(
                 affectedNodes.has(edge.source) &&
                 affectedNodes.has(edge.target)
             ) {
-
-                return {
-                    color: "#f8fafc",
-                    width: 4
-                };
+                return {color: "#f8fafc", width: 4};
             }
 
             return {
@@ -872,13 +912,11 @@ def render_codebase_graph(
                 });
             });
 
-            document.getElementById(
-                "filter-count"
-            ).textContent =
+            document.getElementById("filter-count").textContent =
                 "Visible nodes: " + visibleNodes.length +
                 " / " + Object.keys(nodeMetadata).length +
-                " | Visible relationships: " + visibleEdges.length +
-                " / " + edgeMetadata.length;
+                " | Visible relationships: " +
+                visibleEdges.length + " / " + edgeMetadata.length;
 
             const selectedNode = network.getSelectedNodes()[0];
 
@@ -886,9 +924,7 @@ def render_codebase_graph(
                 selectedNode &&
                 !visibleNodes.includes(selectedNode)
             ) {
-
                 network.unselectAll();
-
                 showEmptyDetails();
             }
         }
@@ -897,11 +933,7 @@ def render_codebase_graph(
 
             detailsPanel.replaceChildren();
 
-            addTextElement(
-                detailsPanel,
-                "h3",
-                "Node Explorer"
-            );
+            addTextElement(detailsPanel, "h3", "Node Explorer");
 
             addTextElement(
                 detailsPanel,
@@ -916,11 +948,7 @@ def render_codebase_graph(
 
             if (relationships.length === 0) {
 
-                addTextElement(
-                    parent,
-                    "p",
-                    "No relationships found."
-                );
+                addTextElement(parent, "p", "No relationships found.");
 
                 return;
             }
@@ -956,11 +984,7 @@ def render_codebase_graph(
 
             if (!impacts || impacts.length === 0) {
 
-                addTextElement(
-                    parent,
-                    "p",
-                    "No impacts found."
-                );
+                addTextElement(parent, "p", "No impacts found.");
 
                 return;
             }
@@ -977,11 +1001,7 @@ def render_codebase_graph(
 
                 item.appendChild(name);
 
-                addTextElement(
-                    item,
-                    "p",
-                    "Type: " + impact.type
-                );
+                addTextElement(item, "p", "Type: " + impact.type);
 
                 addTextElement(
                     item,
@@ -1030,11 +1050,7 @@ def render_codebase_graph(
 
             refreshGraphAppearance();
 
-            addTextElement(
-                detailsPanel,
-                "h3",
-                "Impact Analysis"
-            );
+            addTextElement(detailsPanel, "h3", "Impact Analysis");
 
             const summary = document.createElement("div");
 
@@ -1106,7 +1122,6 @@ def render_codebase_graph(
             if (!result || !result.found) {
 
                 activeDependencyPath = null;
-
                 activeImpactNode = null;
 
                 impactLegend.style.display = "none";
@@ -1145,31 +1160,23 @@ def render_codebase_graph(
 
             refreshGraphAppearance();
 
-            const sourceName = nodeMetadata[sourceId].name;
-            const targetName = nodeMetadata[targetId].name;
-
             pathStatus.textContent =
-                "Found " + result.total_paths +
-                " path(s).";
+                "Found " + result.total_paths + " path(s).";
 
             detailsPanel.replaceChildren();
 
+            addTextElement(detailsPanel, "h3", "Dependency Path");
+
             addTextElement(
                 detailsPanel,
-                "h3",
-                "Dependency Path"
+                "p",
+                "Source: " + nodeMetadata[sourceId].name
             );
 
             addTextElement(
                 detailsPanel,
                 "p",
-                "Source: " + sourceName
-            );
-
-            addTextElement(
-                detailsPanel,
-                "p",
-                "Target: " + targetName
+                "Target: " + nodeMetadata[targetId].name
             );
 
             addTextElement(
@@ -1228,11 +1235,9 @@ def render_codebase_graph(
         function resetHighlighting() {
 
             activeImpactNode = null;
-
             activeDependencyPath = null;
 
             impactLegend.style.display = "none";
-
             pathStatus.textContent = "";
 
             refreshGraphAppearance();
@@ -1248,17 +1253,8 @@ def render_codebase_graph(
 
             detailsPanel.replaceChildren();
 
-            addTextElement(
-                detailsPanel,
-                "h3",
-                "Node Explorer"
-            );
-
-            addTextElement(
-                detailsPanel,
-                "h4",
-                node.name
-            );
+            addTextElement(detailsPanel, "h3", "Node Explorer");
+            addTextElement(detailsPanel, "h4", node.name);
 
             addTextElement(
                 detailsPanel,
@@ -1283,15 +1279,10 @@ def render_codebase_graph(
                     node.end_line !== null &&
                     node.end_line !== undefined
                 ) {
-
                     lineInfo += " | End line: " + node.end_line;
                 }
 
-                addTextElement(
-                    detailsPanel,
-                    "p",
-                    lineInfo
-                );
+                addTextElement(detailsPanel, "p", lineInfo);
             }
 
             const incoming = edgeMetadata.filter(
@@ -1321,16 +1312,12 @@ def render_codebase_graph(
             const impactButton = document.createElement("button");
 
             impactButton.id = "analyze-impact";
-
             impactButton.textContent = "Analyze Impact";
-
             impactButton.style.width = "100%";
 
             impactButton.onclick = function() {
 
                 detailsPanel.replaceChildren();
-
-                showNodeDetails(nodeId);
 
                 showImpactAnalysis(nodeId);
             };
@@ -1351,75 +1338,51 @@ def render_codebase_graph(
             detailsPanel.appendChild(closeButton);
         }
 
-        searchInput.addEventListener(
-            "input",
-            applyFilters
-        );
+        searchInput.addEventListener("input", applyFilters);
 
         nodeFilters.forEach(filter => {
-
-            filter.addEventListener(
-                "change",
-                applyFilters
-            );
+            filter.addEventListener("change", applyFilters);
         });
 
-        functionEdges.addEventListener(
-            "change",
-            applyFilters
-        );
+        functionEdges.addEventListener("change", applyFilters);
 
-        artifactEdges.addEventListener(
-            "change",
-            applyFilters
-        );
+        artifactEdges.addEventListener("change", applyFilters);
 
-        document.getElementById(
-            "reset-filters"
-        ).addEventListener("click", function() {
+        document.getElementById("reset-filters")
+            .addEventListener("click", function() {
 
-            searchInput.value = "";
+                searchInput.value = "";
 
-            nodeFilters.forEach(filter => {
-                filter.checked = true;
+                nodeFilters.forEach(filter => {
+                    filter.checked = true;
+                });
+
+                functionEdges.checked = true;
+                artifactEdges.checked = true;
+
+                applyFilters();
+
+                network.fit();
             });
 
-            functionEdges.checked = true;
+        document.getElementById("reset-highlighting")
+            .addEventListener("click", resetHighlighting);
 
-            artifactEdges.checked = true;
-
-            applyFilters();
-
-            network.fit();
-        });
-
-        document.getElementById(
-            "reset-highlighting"
-        ).addEventListener(
-            "click",
-            resetHighlighting
-        );
-
-        document.getElementById(
-            "show-dependency-path"
-        ).addEventListener(
-            "click",
-            showDependencyPath
-        );
+        document.getElementById("show-dependency-path")
+            .addEventListener("click", showDependencyPath);
 
         if (typeof network !== "undefined") {
 
             network.on("click", function(params) {
 
                 if (params.nodes.length > 0) {
-
                     showNodeDetails(params.nodes[0]);
                 }
             });
         }
 
+        renderArchitectureInsights();
         populateNodeSelectors();
-
         applyFilters();
 
     </script>
@@ -1431,6 +1394,7 @@ def render_codebase_graph(
         .replace("__EDGE_METADATA__", edges_json)
         .replace("__IMPACT_METADATA__", impact_json)
         .replace("__DEPENDENCY_METADATA__", dependency_json)
+        .replace("__ARCHITECTURE_INSIGHTS__", architecture_json)
     )
 
     html_content = html_content.replace(
@@ -1444,6 +1408,11 @@ def render_codebase_graph(
     print("\nInteractive graph rendered successfully!")
 
     print("Output file:", output_path)
+
+    print(
+        "Architecture insights generated:",
+        architecture_insights["total_insights"]
+    )
 
     print(
         "Impact analysis generated for",
