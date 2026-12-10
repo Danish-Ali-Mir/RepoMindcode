@@ -20,6 +20,10 @@ from backend.services.architecture_insights_service import (
     generate_architecture_insights
 )
 
+from backend.services.architecture_health_service import (
+    calculate_architecture_health
+)
+
 
 NODE_COLORS = {
     "function": "#3498db",
@@ -44,6 +48,14 @@ def render_codebase_graph(
     print("Generating architecture insights...")
 
     architecture_insights = generate_architecture_insights(
+        repository=repository,
+        graph=graph_data,
+        verbose=False
+    )
+
+    print("Calculating architecture health...")
+
+    architecture_health = calculate_architecture_health(
         repository=repository,
         graph=graph_data,
         verbose=False
@@ -214,6 +226,7 @@ def render_codebase_graph(
     impact_json = serialize(impact_metadata)
     dependency_json = serialize(dependency_path_metadata)
     architecture_json = serialize(architecture_insights)
+    health_json = serialize(architecture_health)
 
     panel_html = """
     <style>
@@ -422,11 +435,111 @@ def render_codebase_graph(
             margin-right: 7px;
         }
 
+        #architecture-health {
+            margin-top: 10px;
+        }
+
+        .health-score-card {
+            background: #263449;
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+            margin: 10px 0;
+        }
+
+        .health-score {
+            font-size: 32px;
+            font-weight: bold;
+            color: #60a5fa;
+        }
+
+        .health-grade {
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .health-status {
+            font-size: 11px;
+            color: #9ca3af;
+            margin-top: 5px;
+        }
+
+        .health-metric {
+            margin: 10px 0;
+            padding: 9px;
+            background: #374151;
+            border-radius: 6px;
+        }
+
+        .health-metric-header {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11px;
+            margin-bottom: 7px;
+        }
+
+        .health-progress {
+            height: 7px;
+            background: #1f2937;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        .health-progress-fill {
+            height: 100%;
+            border-radius: 5px;
+            background: #3b82f6;
+        }
+
+        .health-section-title {
+            font-size: 12px;
+            font-weight: bold;
+            margin-top: 14px;
+            margin-bottom: 7px;
+            color: #93c5fd;
+        }
+
+        .health-item {
+            padding: 8px;
+            margin: 6px 0;
+            background: #374151;
+            border-radius: 5px;
+            font-size: 11px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        .health-strength {
+            border-left: 3px solid #22c55e;
+        }
+
+        .health-weakness {
+            border-left: 3px solid #ef4444;
+        }
+
+        .health-recommendation {
+            border-left: 3px solid #f59e0b;
+        }
+
+        .health-breakdown {
+            font-size: 10px;
+            color: #9ca3af;
+            margin-top: 5px;
+        }
+
     </style>
 
     <div id="graph-controls">
 
         <h3>Graph Explorer</h3>
+
+        <h4>Architecture Health</h4>
+
+        <div id="architecture-health"></div>
+
+        <hr>
 
         <h4>Architecture Insights</h4>
 
@@ -557,6 +670,7 @@ def render_codebase_graph(
         const impactMetadata = __IMPACT_METADATA__;
         const dependencyPathMetadata = __DEPENDENCY_METADATA__;
         const architectureInsights = __ARCHITECTURE_INSIGHTS__;
+        const architectureHealth = __ARCHITECTURE_HEALTH__;
 
         const detailsPanel = document.getElementById("node-details");
         const searchInput = document.getElementById("node-search");
@@ -578,6 +692,186 @@ def render_codebase_graph(
             parent.appendChild(element);
 
             return element;
+        }
+
+        function renderArchitectureHealth() {
+
+            const container = document.getElementById(
+                "architecture-health"
+            );
+
+            container.replaceChildren();
+
+            if (!architectureHealth || !architectureHealth.metrics) {
+
+                addTextElement(
+                    container,
+                    "p",
+                    "Architecture health information is unavailable."
+                );
+
+                return;
+            }
+
+            const score = Number(
+                architectureHealth.overall_score || 0
+            );
+
+            const grade = architectureHealth.grade || "N/A";
+            const status = architectureHealth.status || "Unknown";
+
+            const scoreCard = document.createElement("div");
+
+            scoreCard.className = "health-score-card";
+
+            const scoreElement = addTextElement(
+                scoreCard,
+                "div",
+                score.toFixed(2) + "/100"
+            );
+
+            scoreElement.className = "health-score";
+
+            const gradeElement = addTextElement(
+                scoreCard,
+                "div",
+                "Grade " + grade
+            );
+
+            gradeElement.className = "health-grade";
+
+            const statusElement = addTextElement(
+                scoreCard,
+                "div",
+                status
+            );
+
+            statusElement.className = "health-status";
+
+            container.appendChild(scoreCard);
+
+            addTextElement(
+                container,
+                "div",
+                "Individual Metrics"
+            ).className = "health-section-title";
+
+            const metrics = architectureHealth.metrics || {};
+            const breakdown = architectureHealth.score_breakdown || {};
+
+            Object.entries(metrics).forEach(([name, value]) => {
+
+                const metricCard = document.createElement("div");
+
+                metricCard.className = "health-metric";
+
+                const header = document.createElement("div");
+
+                header.className = "health-metric-header";
+
+                const metricName = addTextElement(
+                    header,
+                    "span",
+                    name.replace(/_/g, " ")
+                );
+
+                metricName.style.textTransform = "capitalize";
+
+                addTextElement(
+                    header,
+                    "strong",
+                    Number(value).toFixed(2) + "/100"
+                );
+
+                metricCard.appendChild(header);
+
+                const progress = document.createElement("div");
+
+                progress.className = "health-progress";
+
+                const fill = document.createElement("div");
+
+                fill.className = "health-progress-fill";
+
+                const safeValue = Math.max(
+                    0,
+                    Math.min(100, Number(value) || 0)
+                );
+
+                fill.style.width = safeValue + "%";
+
+                progress.appendChild(fill);
+                metricCard.appendChild(progress);
+
+                const details = breakdown[name];
+
+                if (details) {
+
+                    const breakdownText = addTextElement(
+                        metricCard,
+                        "div",
+                        "Weight: " + details.weight +
+                        " | Contribution: " + details.contribution
+                    );
+
+                    breakdownText.className = "health-breakdown";
+                }
+
+                container.appendChild(metricCard);
+            });
+
+            function renderHealthList(title, items, className, emptyMessage) {
+
+                addTextElement(
+                    container,
+                    "div",
+                    title
+                ).className = "health-section-title";
+
+                if (!items || items.length === 0) {
+
+                    addTextElement(
+                        container,
+                        "div",
+                        emptyMessage
+                    ).className = "health-item";
+
+                    return;
+                }
+
+                items.forEach(item => {
+
+                    const element = addTextElement(
+                        container,
+                        "div",
+                        item
+                    );
+
+                    element.className =
+                        "health-item " + className;
+                });
+            }
+
+            renderHealthList(
+                "Strengths",
+                architectureHealth.strengths,
+                "health-strength",
+                "No strengths identified."
+            );
+
+            renderHealthList(
+                "Weaknesses",
+                architectureHealth.weaknesses,
+                "health-weakness",
+                "No weaknesses identified."
+            );
+
+            renderHealthList(
+                "Recommendations",
+                architectureHealth.recommendations,
+                "health-recommendation",
+                "No recommendations available."
+            );
         }
 
         function renderArchitectureInsights() {
@@ -1381,6 +1675,7 @@ def render_codebase_graph(
             });
         }
 
+        renderArchitectureHealth();
         renderArchitectureInsights();
         populateNodeSelectors();
         applyFilters();
@@ -1395,6 +1690,7 @@ def render_codebase_graph(
         .replace("__IMPACT_METADATA__", impact_json)
         .replace("__DEPENDENCY_METADATA__", dependency_json)
         .replace("__ARCHITECTURE_INSIGHTS__", architecture_json)
+        .replace("__ARCHITECTURE_HEALTH__", health_json)
     )
 
     html_content = html_content.replace(
@@ -1412,6 +1708,16 @@ def render_codebase_graph(
     print(
         "Architecture insights generated:",
         architecture_insights["total_insights"]
+    )
+
+    print(
+        "Architecture health score:",
+        architecture_health["overall_score"]
+    )
+
+    print(
+        "Architecture health grade:",
+        architecture_health["grade"]
     )
 
     print(
