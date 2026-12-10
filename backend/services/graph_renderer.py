@@ -24,6 +24,10 @@ from backend.services.architecture_health_service import (
     calculate_architecture_health
 )
 
+from backend.services.architecture_recommendation_service import (
+    generate_architecture_recommendations
+)
+
 
 NODE_COLORS = {
     "function": "#3498db",
@@ -56,6 +60,14 @@ def render_codebase_graph(
     print("Calculating architecture health...")
 
     architecture_health = calculate_architecture_health(
+        repository=repository,
+        graph=graph_data,
+        verbose=False
+    )
+
+    print("Generating architecture recommendations...")
+
+    architecture_recommendations = generate_architecture_recommendations(
         repository=repository,
         graph=graph_data,
         verbose=False
@@ -216,6 +228,7 @@ def render_codebase_graph(
         })
 
     def serialize(data):
+
         return json.dumps(
             data,
             ensure_ascii=True
@@ -227,6 +240,7 @@ def render_codebase_graph(
     dependency_json = serialize(dependency_path_metadata)
     architecture_json = serialize(architecture_insights)
     health_json = serialize(architecture_health)
+    recommendations_json = serialize(architecture_recommendations)
 
     panel_html = """
     <style>
@@ -523,10 +537,55 @@ def render_codebase_graph(
             border-left: 3px solid #f59e0b;
         }
 
-        .health-breakdown {
+        #architecture-recommendations {
+            margin-top: 10px;
+        }
+
+        .recommendation-item {
+            padding: 10px;
+            margin: 8px 0;
+            background: #374151;
+            border-radius: 6px;
+            border-left: 3px solid #60a5fa;
+        }
+
+        .recommendation-item.high {
+            border-left-color: #ef4444;
+        }
+
+        .recommendation-item.medium {
+            border-left-color: #f59e0b;
+        }
+
+        .recommendation-item.low {
+            border-left-color: #22c55e;
+        }
+
+        .recommendation-title {
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 7px;
+        }
+
+        .recommendation-severity {
             font-size: 10px;
-            color: #9ca3af;
-            margin-top: 5px;
+            color: #fbbf24;
+            margin-bottom: 7px;
+        }
+
+        .recommendation-description {
+            font-size: 11px;
+            line-height: 1.5;
+            color: #d1d5db;
+            overflow-wrap: anywhere;
+            margin: 5px 0;
+        }
+
+        .recommendation-benefit {
+            font-size: 11px;
+            color: #86efac;
+            margin-top: 7px;
+            line-height: 1.5;
         }
 
     </style>
@@ -548,6 +607,16 @@ def render_codebase_graph(
         </p>
 
         <div id="architecture-insights"></div>
+
+        <hr>
+
+        <h4>Architecture Recommendations</h4>
+
+        <p id="recommendation-count"
+           style="font-size:12px;color:#9ca3af;">
+        </p>
+
+        <div id="architecture-recommendations"></div>
 
         <hr>
 
@@ -671,6 +740,7 @@ def render_codebase_graph(
         const dependencyPathMetadata = __DEPENDENCY_METADATA__;
         const architectureInsights = __ARCHITECTURE_INSIGHTS__;
         const architectureHealth = __ARCHITECTURE_HEALTH__;
+        const architectureRecommendations = __ARCHITECTURE_RECOMMENDATIONS__;
 
         const detailsPanel = document.getElementById("node-details");
         const searchInput = document.getElementById("node-search");
@@ -938,6 +1008,81 @@ def render_codebase_graph(
                     "Category: " + insight.category +
                     " | Severity: " + insight.severity
                 ).className = "insight-meta";
+
+                container.appendChild(item);
+            });
+        }
+
+        function renderArchitectureRecommendations() {
+
+            const container = document.getElementById(
+                "architecture-recommendations"
+            );
+
+            const countElement = document.getElementById(
+                "recommendation-count"
+            );
+
+            container.replaceChildren();
+
+            const recommendations =
+                architectureRecommendations.recommendations || [];
+
+            countElement.textContent =
+                "Total recommendations: " + recommendations.length;
+
+            if (recommendations.length === 0) {
+
+                addTextElement(
+                    container,
+                    "p",
+                    "No architecture recommendations generated."
+                );
+
+                return;
+            }
+
+            recommendations.forEach(recommendation => {
+
+                const item = document.createElement("div");
+
+                item.className = "recommendation-item";
+
+                const severity = (
+                    recommendation.severity || "medium"
+                ).toLowerCase();
+
+                item.classList.add(severity);
+
+                addTextElement(
+                    item,
+                    "div",
+                    recommendation.title
+                ).className = "recommendation-title";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Severity: " + severity.toUpperCase()
+                ).className = "recommendation-severity";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Problem: " + recommendation.problem
+                ).className = "recommendation-description";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Suggested Solution: " + recommendation.recommendation
+                ).className = "recommendation-description";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Expected Benefit: " + recommendation.expected_benefit
+                ).className = "recommendation-benefit";
 
                 container.appendChild(item);
             });
@@ -1677,6 +1822,7 @@ def render_codebase_graph(
 
         renderArchitectureHealth();
         renderArchitectureInsights();
+        renderArchitectureRecommendations();
         populateNodeSelectors();
         applyFilters();
 
@@ -1691,6 +1837,7 @@ def render_codebase_graph(
         .replace("__DEPENDENCY_METADATA__", dependency_json)
         .replace("__ARCHITECTURE_INSIGHTS__", architecture_json)
         .replace("__ARCHITECTURE_HEALTH__", health_json)
+        .replace("__ARCHITECTURE_RECOMMENDATIONS__", recommendations_json)
     )
 
     html_content = html_content.replace(
@@ -1718,6 +1865,11 @@ def render_codebase_graph(
     print(
         "Architecture health grade:",
         architecture_health["grade"]
+    )
+
+    print(
+        "Architecture recommendations generated:",
+        architecture_recommendations["total_recommendations"]
     )
 
     print(
