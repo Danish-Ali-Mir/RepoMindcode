@@ -269,8 +269,16 @@ def generate_markdown_report(report):
 
     for component in report.get("critical_components", []):
 
+        lines.append(
+            f"### {component.get('name', 'Unknown')}"
+        )
+
+        file_path = component.get("file_path")
+
+        if file_path:
+            lines.append(f"- File: {file_path}")
+
         lines.extend([
-            f"### {component.get('name', 'Unknown')}",
             f"- Degree Centrality: {component.get('degree_centrality', 0)}",
             f"- Betweenness Centrality: {component.get('betweenness_centrality', 0)}",
             f"- Closeness Centrality: {component.get('closeness_centrality', 0)}",
@@ -283,8 +291,19 @@ def generate_markdown_report(report):
     ])
 
     for component in report.get("isolated_components", []):
-        name = component.get("name", str(component))
-        lines.append(f"- {name}")
+
+        if isinstance(component, dict):
+
+            name = component.get("name", "Unknown")
+            file_path = component.get("file_path")
+
+            lines.append(f"- {name}")
+
+            if file_path:
+                lines.append(f"  - File: {file_path}")
+
+        else:
+            lines.append(f"- {component}")
 
     lines.extend([
         "",
@@ -293,8 +312,19 @@ def generate_markdown_report(report):
     ])
 
     for component in report.get("highly_connected_components", []):
-        name = component.get("name", str(component))
-        lines.append(f"- {name}")
+
+        if isinstance(component, dict):
+
+            name = component.get("name", "Unknown")
+            file_path = component.get("file_path")
+
+            lines.append(f"- {name}")
+
+            if file_path:
+                lines.append(f"  - File: {file_path}")
+
+        else:
+            lines.append(f"- {component}")
 
     lines.extend([
         "",
@@ -331,10 +361,21 @@ def generate_markdown_report(report):
 
     for index, recommendation in enumerate(recommendations, start=1):
 
+        priority = recommendation.get("priority", "N/A")
+        priority_score = recommendation.get("priority_score", "N/A")
+        impact_count = recommendation.get("impact_count", "N/A")
+        action_plan = recommendation.get("action_plan", [])
+
         lines.extend([
             f"### {index}. {recommendation.get('title', 'Untitled')}",
             "",
+            f"**Priority:** {str(priority).upper()}",
+            "",
+            f"**Priority Score:** {priority_score}/100",
+            "",
             f"**Severity:** {recommendation.get('severity', 'N/A').upper()}",
+            "",
+            f"**Estimated Impact:** {impact_count} component(s)",
             "",
             f"**Problem:** {recommendation.get('problem', 'N/A')}",
             "",
@@ -343,8 +384,18 @@ def generate_markdown_report(report):
             "",
             f"**Expected Benefit:** "
             f"{recommendation.get('expected_benefit', 'N/A')}",
+            "",
+            "**Action Plan:**",
             ""
         ])
+
+        if action_plan:
+            for step_number, step in enumerate(action_plan, start=1):
+                lines.append(f"{step_number}. {step}")
+        else:
+            lines.append("No action plan available.")
+
+        lines.append("")
 
     lines.extend([
         "## 8. Report Summary",

@@ -15,7 +15,6 @@ def generate_visualization_data(repository):
 
     seen_nodes = set()
 
-    # Add code structure nodes
     for item in graph["nodes"]:
 
         node_id = item["id"]
@@ -32,7 +31,6 @@ def generate_visualization_data(repository):
 
         seen_nodes.add(node_id)
 
-    # Add internal relationship edges
     for edge in graph["edges"]:
 
         edges.append({
@@ -42,23 +40,11 @@ def generate_visualization_data(repository):
             "type": "function_call"
         })
 
-    # Add artifact nodes and dependencies
     for dependency in graph["artifacts"]["dependencies"]:
 
         artifact_id = (
             f'artifact::{dependency["artifact"]}'
         )
-
-        if artifact_id not in seen_nodes:
-
-            nodes.append({
-                "id": artifact_id,
-                "label": dependency["artifact"],
-                "type": "artifact",
-                "file_path": None
-            })
-
-            seen_nodes.add(artifact_id)
 
         producer_id = next(
             (
@@ -79,6 +65,19 @@ def generate_visualization_data(repository):
             ),
             None
         )
+
+        if artifact_id not in seen_nodes:
+
+            nodes.append({
+                "id": artifact_id,
+                "label": dependency["artifact"],
+                "type": "artifact",
+                "file_path": dependency["producer"],
+                "producer_file": dependency["producer"],
+                "consumer_file": dependency["consumer"]
+            })
+
+            seen_nodes.add(artifact_id)
 
         if producer_id:
 

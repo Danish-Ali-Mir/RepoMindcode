@@ -5,7 +5,6 @@ def generate_architecture_insights(
     graph=None,
     verbose=True
 ):
-
     if verbose:
         print("Generating architecture insights...")
 
@@ -37,6 +36,15 @@ def generate_architecture_insights(
     connected_components = analytics.get(
         "connected_components", []
     )
+
+    def get_component_label(item):
+        name = item.get("name", "Unknown component")
+        file_path = item.get("file_path")
+
+        if file_path:
+            return f"{name} ({file_path})"
+
+        return name
 
     insights = []
 
@@ -70,7 +78,7 @@ def generate_architecture_insights(
 
         if isolated_components:
             names = [
-                item["name"]
+                get_component_label(item)
                 for item in isolated_components
             ]
 
@@ -92,8 +100,9 @@ def generate_architecture_insights(
                 "severity": "info",
                 "title": "Most structurally important component",
                 "description": (
-                    f"{critical['name']} has the highest combined "
-                    "centrality ranking in the analyzed graph. "
+                    f"{get_component_label(critical)} has the highest "
+                    "betweenness centrality in the analyzed graph, "
+                    "with degree centrality used as the tie-breaker. "
                     f"Degree centrality: "
                     f"{critical['degree_centrality']}; "
                     f"betweenness centrality: "
@@ -104,7 +113,7 @@ def generate_architecture_insights(
 
         if highly_connected_components:
             names = [
-                item["name"]
+                get_component_label(item)
                 for item in highly_connected_components
             ]
 

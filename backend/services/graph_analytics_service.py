@@ -23,7 +23,8 @@ def analyze_graph_analytics(repository, graph=None, verbose=True):
         directed_graph.add_node(
             node["id"],
             name=node.get("label", node.get("name", node["id"])),
-            type=node.get("type", "unknown")
+            type=node.get("type", "unknown"),
+            file_path=node.get("file_path")
         )
 
     for edge in edges:
@@ -32,8 +33,6 @@ def analyze_graph_analytics(repository, graph=None, verbose=True):
 
         if source in directed_graph and target in directed_graph:
             directed_graph.add_edge(source, target)
-
-    undirected_graph = directed_graph.to_undirected()
 
     degree_centrality = nx.degree_centrality(directed_graph)
 
@@ -57,6 +56,7 @@ def analyze_graph_analytics(repository, graph=None, verbose=True):
             "id": node_id,
             "name": data["name"],
             "type": data["type"],
+            "file_path": data["file_path"],
             "incoming_connections": incoming,
             "outgoing_connections": outgoing,
             "total_connections": incoming + outgoing,
@@ -148,6 +148,7 @@ def analyze_graph_analytics(repository, graph=None, verbose=True):
         for component in critical_components[:5]:
             print(
                 f"{component['name']} | "
+                f"File: {component.get('file_path') or 'Unknown'} | "
                 f"Degree: {component['degree_centrality']} | "
                 f"Betweenness: {component['betweenness_centrality']} | "
                 f"Closeness: {component['closeness_centrality']}"

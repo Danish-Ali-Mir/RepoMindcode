@@ -12,6 +12,122 @@ from backend.services.architecture_health_service import (
 )
 
 
+def prioritize_recommendations(recommendations, statistics):
+
+    severity_scores = {
+        "high": 80,
+        "medium": 60,
+        "low": 40
+    }
+
+    category_impact = {
+        "connectivity": statistics.get("connected_components", 0),
+        "isolation": statistics.get("isolated_components", 0),
+        "relationships": statistics.get("total_nodes", 0),
+        "dependency": 1,
+        "architecture": statistics.get("total_nodes", 0),
+        "health": 1
+    }
+
+    action_plans = {
+        "connectivity": [
+            "Identify disconnected modules.",
+            "Review module responsibilities and boundaries.",
+            "Introduce interfaces where dependencies are necessary.",
+            "Rebuild the repository graph and verify connectivity."
+        ],
+        "isolation": [
+            "Identify isolated components.",
+            "Check whether each component is actively used.",
+            "Inspect missing imports or function relationships.",
+            "Remove unused code or improve relationship detection where appropriate."
+        ],
+        "relationships": [
+            "Review import and function-call detection.",
+            "Inspect unresolved relationships.",
+            "Improve dependency detection.",
+            "Rebuild the graph and verify detected relationships."
+        ],
+        "dependency": [
+            "Identify critical components and artifacts.",
+            "Review their incoming and outgoing dependencies.",
+            "Reduce unnecessary dependency concentration.",
+            "Test affected components after changes."
+        ],
+        "architecture": [
+            "Index the repository.",
+            "Generate its codebase knowledge graph.",
+            "Run architecture analysis."
+        ],
+        "health": [
+            "Review the architecture health metrics.",
+            "Identify the weakest metric.",
+            "Improve the relevant architecture structure.",
+            "Recalculate the architecture health score."
+        ]
+    }
+
+    for recommendation in recommendations:
+
+        severity = recommendation.get(
+            "severity",
+            "low"
+        )
+
+        base_score = severity_scores.get(
+            severity,
+            40
+        )
+
+        impact_count = category_impact.get(
+            recommendation.get("category"),
+            1
+        )
+
+        impact_score = min(
+            impact_count * 5,
+            20
+        )
+
+        priority_score = min(
+            base_score + impact_score,
+            100
+        )
+
+        if priority_score >= 90:
+            priority = "critical"
+
+        elif priority_score >= 75:
+            priority = "high"
+
+        elif priority_score >= 50:
+            priority = "medium"
+
+        else:
+            priority = "low"
+
+        recommendation["impact_count"] = impact_count
+        recommendation["priority_score"] = priority_score
+        recommendation["priority"] = priority
+
+        recommendation["action_plan"] = action_plans.get(
+            recommendation.get("category"),
+            [
+                "Review the issue.",
+                "Identify its underlying cause.",
+                "Implement an appropriate solution.",
+                "Verify the results."
+            ]
+        )
+
+    recommendations.sort(
+        key=lambda item: item["priority_score"],
+        reverse=True
+    )
+
+    return recommendations
+
+
 def generate_architecture_recommendations(
     repository,
     graph=None,
@@ -25,7 +141,7 @@ def generate_architecture_recommendations(
 
     if graph is None:
         graph = generate_visualization_data(
-            repository,
+            repository
         )
 
     if analytics is None:
@@ -45,14 +161,33 @@ def generate_architecture_recommendations(
 
     recommendations = []
 
-    statistics = analytics.get("statistics", {})
+    statistics = analytics.get(
+        "statistics",
+        {}
+    )
 
-    total_nodes = statistics.get("total_nodes", 0)
-    total_edges = statistics.get("total_edges", 0)
-    isolated_count = statistics.get("isolated_components", 0)
-    connected_components = statistics.get("connected_components", 0)
+    total_nodes = statistics.get(
+        "total_nodes",
+        0
+    )
+
+    total_edges = statistics.get(
+        "total_edges",
+        0
+    )
+
+    isolated_count = statistics.get(
+        "isolated_components",
+        0
+    )
+
+    connected_components = statistics.get(
+        "connected_components",
+        0
+    )
 
     if total_nodes == 0:
+
         recommendations.append({
             "category": "architecture",
             "severity": "high",
@@ -62,6 +197,11 @@ def generate_architecture_recommendations(
             "expected_benefit": "Enables repository architecture analysis."
         })
 
+        recommendations = prioritize_recommendations(
+            recommendations,
+            statistics
+        )
+
         return {
             "repository": repository,
             "total_recommendations": len(recommendations),
@@ -69,6 +209,7 @@ def generate_architecture_recommendations(
         }
 
     if connected_components > 1:
+
         recommendations.append({
             "category": "connectivity",
             "severity": "medium",
@@ -79,6 +220,7 @@ def generate_architecture_recommendations(
         })
 
     if isolated_count > 0:
+
         recommendations.append({
             "category": "isolation",
             "severity": "medium",
@@ -89,6 +231,7 @@ def generate_architecture_recommendations(
         })
 
     if total_nodes > 1 and total_edges == 0:
+
         recommendations.append({
             "category": "relationships",
             "severity": "high",
@@ -113,6 +256,7 @@ def generate_architecture_recommendations(
         )
 
         if component_type == "artifact":
+
             recommendations.append({
                 "category": "dependency",
                 "severity": "medium",
@@ -123,6 +267,7 @@ def generate_architecture_recommendations(
             })
 
         else:
+
             recommendations.append({
                 "category": "dependency",
                 "severity": "medium",
@@ -132,7 +277,10 @@ def generate_architecture_recommendations(
                 "expected_benefit": "Can reduce dependency concentration and improve maintainability."
             })
 
-    metrics = health.get("metrics", {})
+    metrics = health.get(
+        "metrics",
+        {}
+    )
 
     covered_categories = {
         recommendation["category"]
@@ -169,6 +317,11 @@ def generate_architecture_recommendations(
         })
 
         covered_categories.add(category)
+
+    recommendations = prioritize_recommendations(
+        recommendations,
+        statistics
+    )
 
     result = {
         "repository": repository,

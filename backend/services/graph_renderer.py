@@ -542,11 +542,15 @@ def render_codebase_graph(
         }
 
         .recommendation-item {
-            padding: 10px;
-            margin: 8px 0;
+            padding: 12px;
+            margin: 9px 0;
             background: #374151;
-            border-radius: 6px;
-            border-left: 3px solid #60a5fa;
+            border-radius: 7px;
+            border-left: 4px solid #60a5fa;
+        }
+
+        .recommendation-item.critical {
+            border-left-color: #dc2626;
         }
 
         .recommendation-item.high {
@@ -562,15 +566,45 @@ def render_codebase_graph(
         }
 
         .recommendation-title {
-            font-size: 12px;
+            font-size: 13px;
             font-weight: bold;
-            margin-bottom: 7px;
+            margin-bottom: 8px;
         }
 
-        .recommendation-severity {
+        .recommendation-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 9px;
+        }
+
+        .recommendation-badge {
+            display: inline-block;
+            padding: 4px 7px;
+            border-radius: 4px;
             font-size: 10px;
-            color: #fbbf24;
-            margin-bottom: 7px;
+            font-weight: bold;
+            background: #4b5563;
+            color: white;
+        }
+
+        .recommendation-badge.critical,
+        .recommendation-badge.high {
+            background: #991b1b;
+        }
+
+        .recommendation-badge.medium {
+            background: #92400e;
+        }
+
+        .recommendation-badge.low {
+            background: #166534;
+        }
+
+        .recommendation-score {
+            font-size: 12px;
+            color: #93c5fd;
+            margin: 7px 0;
         }
 
         .recommendation-description {
@@ -578,14 +612,40 @@ def render_codebase_graph(
             line-height: 1.5;
             color: #d1d5db;
             overflow-wrap: anywhere;
-            margin: 5px 0;
+            margin: 7px 0;
         }
 
         .recommendation-benefit {
             font-size: 11px;
             color: #86efac;
-            margin-top: 7px;
+            margin-top: 8px;
             line-height: 1.5;
+        }
+
+        .recommendation-action-plan {
+            margin-top: 10px;
+            padding: 8px;
+            background: #263449;
+            border-radius: 5px;
+        }
+
+        .recommendation-action-plan summary {
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: bold;
+            color: #93c5fd;
+        }
+
+        .recommendation-action-plan ol {
+            padding-left: 20px;
+            margin-bottom: 5px;
+        }
+
+        .recommendation-action-plan li {
+            font-size: 11px;
+            line-height: 1.6;
+            color: #d1d5db;
+            margin: 5px 0;
         }
 
     </style>
@@ -1025,8 +1085,12 @@ def render_codebase_graph(
 
             container.replaceChildren();
 
-            const recommendations =
-                architectureRecommendations.recommendations || [];
+            const recommendations = [
+                ...(architectureRecommendations.recommendations || [])
+            ].sort((a, b) => {
+                return Number(b.priority_score || 0) -
+                    Number(a.priority_score || 0);
+            });
 
             countElement.textContent =
                 "Total recommendations: " + recommendations.length;
@@ -1046,43 +1110,134 @@ def render_codebase_graph(
 
                 const item = document.createElement("div");
 
-                item.className = "recommendation-item";
-
-                const severity = (
+                const severity = String(
                     recommendation.severity || "medium"
                 ).toLowerCase();
 
-                item.classList.add(severity);
+                const priority = String(
+                    recommendation.priority || severity
+                ).toLowerCase();
+
+                const validLevels = [
+                    "critical",
+                    "high",
+                    "medium",
+                    "low"
+                ];
+
+                const safeSeverity = validLevels.includes(severity)
+                    ? severity
+                    : "medium";
+
+                const safePriority = validLevels.includes(priority)
+                    ? priority
+                    : "medium";
+
+                item.className =
+                    "recommendation-item " + safePriority;
 
                 addTextElement(
                     item,
                     "div",
-                    recommendation.title
+                    recommendation.title || "Untitled Recommendation"
                 ).className = "recommendation-title";
 
+                const badges = document.createElement("div");
+
+                badges.className = "recommendation-badges";
+
+                const priorityBadge = addTextElement(
+                    badges,
+                    "span",
+                    "Priority: " + safePriority.toUpperCase()
+                );
+
+                priorityBadge.className =
+                    "recommendation-badge " + safePriority;
+
+                const severityBadge = addTextElement(
+                    badges,
+                    "span",
+                    "Severity: " + safeSeverity.toUpperCase()
+                );
+
+                severityBadge.className =
+                    "recommendation-badge " + safeSeverity;
+
                 addTextElement(
-                    item,
-                    "div",
-                    "Severity: " + severity.toUpperCase()
-                ).className = "recommendation-severity";
+                    badges,
+                    "span",
+                    "Impact: " +
+                    Number(recommendation.impact_count || 0) +
+                    " component(s)"
+                ).className = "recommendation-badge";
+
+                item.appendChild(badges);
+
+                const score = Number(
+                    recommendation.priority_score || 0
+                );
 
                 addTextElement(
                     item,
                     "div",
-                    "Problem: " + recommendation.problem
+                    "Priority Score: " + score.toFixed(0) + "/100"
+                ).className = "recommendation-score";
+
+                addTextElement(
+                    item,
+                    "div",
+                    "Problem: " +
+                    (recommendation.problem || "No problem description available.")
                 ).className = "recommendation-description";
 
                 addTextElement(
                     item,
                     "div",
-                    "Suggested Solution: " + recommendation.recommendation
+                    "Suggested Solution: " +
+                    (recommendation.recommendation || "No solution provided.")
                 ).className = "recommendation-description";
 
                 addTextElement(
                     item,
                     "div",
-                    "Expected Benefit: " + recommendation.expected_benefit
+                    "Expected Benefit: " +
+                    (recommendation.expected_benefit || "Not specified.")
                 ).className = "recommendation-benefit";
+
+                const actionPlan = Array.isArray(
+                    recommendation.action_plan
+                ) ? recommendation.action_plan : [];
+
+                if (actionPlan.length > 0) {
+
+                    const details = document.createElement("details");
+
+                    details.className =
+                        "recommendation-action-plan";
+
+                    const summary = addTextElement(
+                        details,
+                        "summary",
+                        "View Action Plan (" +
+                        actionPlan.length + " steps)"
+                    );
+
+                    const orderedList = document.createElement("ol");
+
+                    actionPlan.forEach(step => {
+
+                        addTextElement(
+                            orderedList,
+                            "li",
+                            String(step)
+                        );
+
+                    });
+
+                    details.appendChild(orderedList);
+                    item.appendChild(details);
+                }
 
                 container.appendChild(item);
             });
