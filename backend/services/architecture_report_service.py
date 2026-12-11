@@ -20,6 +20,10 @@ from backend.services.architecture_health_service import (
     calculate_architecture_health
 )
 
+from backend.services.architecture_recommendation_service import (
+    generate_architecture_recommendations
+)
+
 
 REPORT_DIR = Path("storage/reports")
 
@@ -52,6 +56,14 @@ def generate_architecture_report(repository, graph=None, verbose=True):
         verbose=False
     )
 
+    recommendations_data = generate_architecture_recommendations(
+        repository=repository,
+        graph=graph,
+        analytics=analytics,
+        health=health,
+        verbose=False
+    )
+
     statistics = analytics.get("statistics", {})
 
     critical_components = analytics.get("critical_components", [])
@@ -60,7 +72,12 @@ def generate_architecture_report(repository, graph=None, verbose=True):
         "highly_connected_components", []
     )
     connected_components = analytics.get("connected_components", [])
+
     insights = architecture.get("insights", [])
+
+    recommendations = recommendations_data.get(
+        "recommendations", []
+    )
 
     report = {
         "repository": repository,
@@ -88,8 +105,11 @@ def generate_architecture_report(repository, graph=None, verbose=True):
 
         "architecture_insights": insights,
 
+        "architecture_recommendations": recommendations,
+
         "summary": {
             "total_insights": len(insights),
+            "total_recommendations": len(recommendations),
             "total_critical_components": len(critical_components),
             "total_isolated_components": len(isolated_components),
             "total_highly_connected_components": len(
@@ -102,6 +122,8 @@ def generate_architecture_report(repository, graph=None, verbose=True):
 
     if verbose:
         print("Architecture report generated successfully.")
+        print("Total architecture insights:", len(insights))
+        print("Total architecture recommendations:", len(recommendations))
 
     return report
 
@@ -291,9 +313,44 @@ def generate_markdown_report(report):
         ])
 
     lines.extend([
-        "## 7. Report Summary",
+        "",
+        "## 7. Architecture Recommendations",
+        "",
+        f"**Total Recommendations:** "
+        f"{summary.get('total_recommendations', 0)}",
+        ""
+    ])
+
+    recommendations = report.get(
+        "architecture_recommendations", []
+    )
+
+    if not recommendations:
+
+        lines.append("No architecture recommendations generated.")
+
+    for index, recommendation in enumerate(recommendations, start=1):
+
+        lines.extend([
+            f"### {index}. {recommendation.get('title', 'Untitled')}",
+            "",
+            f"**Severity:** {recommendation.get('severity', 'N/A').upper()}",
+            "",
+            f"**Problem:** {recommendation.get('problem', 'N/A')}",
+            "",
+            f"**Suggested Solution:** "
+            f"{recommendation.get('recommendation', 'N/A')}",
+            "",
+            f"**Expected Benefit:** "
+            f"{recommendation.get('expected_benefit', 'N/A')}",
+            ""
+        ])
+
+    lines.extend([
+        "## 8. Report Summary",
         "",
         f"- Total Insights: {summary.get('total_insights', 0)}",
+        f"- Total Recommendations: {summary.get('total_recommendations', 0)}",
         f"- Critical Components: {summary.get('total_critical_components', 0)}",
         f"- Isolated Components: {summary.get('total_isolated_components', 0)}",
         f"- Highly Connected Components: {summary.get('total_highly_connected_components', 0)}",
